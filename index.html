@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="th" data-host="firebase-guest">
+<html lang="th" data-host="firebase-open">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -1577,6 +1577,13 @@ async function createFirebaseSchedule(config, callbacks, load = (name) => import
 }
 
 
+const staffDomain = '@tarangkru.invalid';
+
+function firebaseStaffUsername(user) {
+  const email = user?.email ?? '';
+  return email.endsWith(staffDomain) ? email.slice(0, -staffDomain.length).toUpperCase() : '';
+}
+
 function decodeGuestBase(document) {
   if (!document.exists()) return {revision: 0, state: null};
   const {revision, scheduleJson} = document.data();
@@ -1770,7 +1777,8 @@ async function createGuestFirebaseSchedule(config, callbacks, seed, load = (name
         throw new Error('ตารางมีขนาดเกินขีดจำกัดการจัดเก็บของ Firebase');
       }
       const next = revision + 1;
-      const event = {revision: next, time: Date.now(), actor: (user.displayName || user.email || 'ผู้ร่วมจัดตาราง').slice(0, 100),
+      const actor = user.displayName || firebaseStaffUsername(user) || user.email || 'ผู้ร่วมจัดตาราง';
+      const event = {revision: next, time: Date.now(), actor: actor.slice(0, 100),
         changes: describeScheduleEdit(latest.initialized ? latest.state : null, proposed)};
       const events = [event, ...latest.events].slice(0, 12);
       transaction.set(privateRef, {revision: next, stateJson, eventsJson: JSON.stringify(events),
@@ -1796,8 +1804,114 @@ async function createGuestFirebaseSchedule(config, callbacks, seed, load = (name
     api,
     ensurePublic,
     signIn: () => authSdk.signInWithPopup(auth, provider),
+    signInAsStaff: (username, password) => authSdk.signInWithEmailAndPassword(auth, username.trim().toLowerCase() + staffDomain, password),
     signOut: () => authSdk.signOut(auth),
   };
+}
+
+
+function openSchedule(state) {
+  return {
+    ...publicSchedule(state),
+    teachers: state.teachers.map(({id, name, department}) => ({id, name, department})),
+    requests: state.requests.map(({id, lessonId, date, period, subject, room, teacherId, code, location, coverId, createdForAbsence}) => ({
+      id, lessonId, date, period, subject, room, teacherId, code, location, coverId, reason: '',
+      createdForAbsence: createdForAbsence === true ? true : undefined,
+    })),
+    absences: (state.absences ?? []).map(({teacherId, date}) => ({teacherId, date})),
+  };
+}
+
+async function createOpenFirebaseSchedule(config, callbacks, seed, load = (name) => import(firebaseSdk + 'firebase-' + name + '.js')) {
+  if (missingFirebaseConfig(config)) {
+    const error = new Error('ยังไม่ได้ตั้งค่า Firebase Web App');
+    error.code = 'firebase_config_missing';
+    throw error;
+  }
+  const [appSdk, authSdk, firestore] = await Promise.all([load('app'), load('auth'), load('firestore')]);
+  const app = appSdk.initializeApp(config, 'tarang-open');
+  const auth = authSdk.getAuth(app);
+  const database = firestore.getFirestore(app);
+  const sharedRef = firestore.doc(database, 'openTimetables', 'school');
+  const legacyRef = firestore.doc(database, 'publicTimetables', 'school');
+  const movesRef = firestore.doc(database, 'guestPlacements', 'school');
+  const getServer = (ref) => firestore.getDocFromServer(ref);
+  const departments = new Map(seed.teachers.map(({id, department}) => [id, department]));
+  let latest;
+  let subscriptionRevision = 0;
+  let joining = false;
+
+  async function decodeShared(document, get) {
+    if (document.exists()) {
+      const current = decodeFirebaseSchedule(document);
+      return {...current, state: openSchedule(current.state)};
+    }
+    const [legacy, placements] = await Promise.all([get(legacyRef), get(movesRef)]);
+    const base = combineGuestTimetable(decodeGuestBase(legacy), null, placements.data(), seed);
+    const teachers = base.state.teachers.map((teacher) => ({...teacher, department: teacher.department || departments.get(teacher.id) || ''}));
+    return {...base, state: openSchedule({...base.state, teachers})};
+  }
+
+  function emitShared() {
+    if (!latest) return;
+    callbacks.publicSnapshot(latest);
+    if (auth.currentUser?.isAnonymous) callbacks.snapshot(latest);
+  }
+
+  firestore.onSnapshot(sharedRef, {includeMetadataChanges: true}, async (document) => {
+    if (document.metadata.fromCache || document.metadata.hasPendingWrites) return;
+    const current = ++subscriptionRevision;
+    try {
+      const snapshot = await decodeShared(document, getServer);
+      if (current !== subscriptionRevision) return;
+      latest = snapshot;
+      emitShared();
+    } catch (error) {
+      if (current === subscriptionRevision) callbacks.error(error);
+    }
+  }, callbacks.error);
+
+  authSdk.onAuthStateChanged(auth, (user) => {
+    if (user?.isAnonymous) {
+      callbacks.auth(user);
+      emitShared();
+    } else if (!joining) {
+      joining = true;
+      authSdk.signInAnonymously(auth).catch(callbacks.error).finally(() => {joining = false;});
+    }
+  }, callbacks.error);
+
+  async function api(revision, proposed) {
+    const current = async () => decodeShared(await getServer(sharedRef), getServer);
+    if (!proposed) return current();
+    const user = auth.currentUser;
+    if (!user?.isAnonymous) throw new Error('กำลังเชื่อมต่อตารางกลาง กรุณาลองอีกครั้ง');
+    if (!liveStateIsValid(proposed)) throw new Error('ข้อมูลตารางไม่ตรงกับรูปแบบที่รองรับ');
+    const state = openSchedule(proposed);
+    const stateJson = JSON.stringify(state);
+    if (new TextEncoder().encode(stateJson).byteLength > firebaseStateLimit) throw new Error('ตารางมีขนาดเกินขีดจำกัดการจัดเก็บของ Firebase');
+
+    try {
+      return await firestore.runTransaction(database, async (transaction) => {
+        const before = await decodeShared(await transaction.get(sharedRef), (ref) => transaction.get(ref));
+        if (before.revision !== revision) return {conflict: true};
+        const conflict = validateLiveChanges(before.state, state, todayInBangkok());
+        if (conflict) throw new Error(conflict);
+        const next = revision + 1;
+        const entry = {revision: next, time: Date.now(), actor: 'ผู้ร่วมจัดตาราง', changes: describeScheduleEdit(before.state, state)};
+        const events = [entry, ...before.events].slice(0, 12);
+        transaction.set(sharedRef, {revision: next, stateJson, eventsJson: JSON.stringify(events),
+          updatedAt: firestore.serverTimestamp(), updatedBy: user.uid});
+        return {revision: next, state, events};
+      });
+    } catch (error) {
+      if (!['permission-denied', 'aborted'].includes(error.code)) throw error;
+      if ((await current()).revision !== revision) return {conflict: true};
+      throw error;
+    }
+  }
+
+  return {api};
 }
 
 
@@ -1812,8 +1926,9 @@ const sourceBlocks = new Map(schoolData?.lessons.filter((lesson) => lesson.block
 const key = schoolData ? 'tarang-kru-korat-2569-2' : 'tarang-kru-v1';
 const today = todayInBangkok();
 const hostedAi = location.protocol === 'https:' && typeof fetch === 'function';
+const openFirebaseMode = document.documentElement.dataset.host === 'firebase-open';
 const guestFirebaseMode = document.documentElement.dataset.host === 'firebase-guest';
-const publicFirebaseMode = guestFirebaseMode || document.documentElement.dataset.host === 'firebase-public';
+const publicFirebaseMode = openFirebaseMode || guestFirebaseMode || document.documentElement.dataset.host === 'firebase-public';
 const firebaseMode = publicFirebaseMode || document.documentElement.dataset.host === 'firebase';
 const sitesRoutes = !firebaseMode && location.protocol.startsWith('http');
 const onlinePlannerAvailable = hostedAi && !firebaseMode;
@@ -1831,7 +1946,7 @@ let firebasePreparedFor;
 let guestProjectionFailed = false;
 const publicViewer = () => publicFirebaseMode && !liveSnapshot?.state;
 const guestEditing = () => guestFirebaseMode && Boolean(firebaseUser?.isAnonymous);
-const scheduleOnly = () => publicViewer() || guestEditing();
+const scheduleOnly = () => !openFirebaseMode && (publicViewer() || guestEditing());
 const liveEndpoint = '/api/live-schedule';
 const currentWeek = startOfWeek(today);
 const nav = {
@@ -1987,7 +2102,7 @@ async function liveApi(revision, state) {
 function applyLiveSnapshot(snapshot) {
   liveSnapshot = snapshot;
   if (snapshot.state) data = snapshot.state;
-  const connected = guestFirebaseMode ? guestEditing() || snapshot.initialized : snapshot.revision;
+  const connected = openFirebaseMode || (guestFirebaseMode ? guestEditing() || snapshot.initialized : snapshot.revision);
   liveStatus = connected ? 'connected' : 'unstarted';
 }
 
@@ -2034,7 +2149,7 @@ function receivePublicFirebaseSnapshot(snapshot) {
 }
 
 function preparePublicFirebaseEditor() {
-  if (!publicFirebaseMode || !firebaseClient || !firebaseUser || guestEditing() || !liveSnapshot || firebasePreparedFor === firebaseUser.uid) return;
+  if (!publicFirebaseMode || openFirebaseMode || !firebaseClient || !firebaseUser || guestEditing() || !liveSnapshot || firebasePreparedFor === firebaseUser.uid) return;
   firebasePreparedFor = firebaseUser.uid;
   if (guestFirebaseMode ? !liveSnapshot.initialized : !liveSnapshot.revision) {
     void saveLive(guestFirebaseMode ? data : schoolData, 'เปิดใช้ตารางกลางแล้ว', undefined, true);
@@ -2047,7 +2162,10 @@ async function launchFirebase() {
   const config = globalThis.tarangFirebaseConfig;
   try {
     const callbacks = {
-      auth: (user) => firebaseIdentity(user, user ? 'connecting' : 'signed-out'),
+      auth: (user) => {
+        if (openFirebaseMode) firebaseUser = user;
+        else firebaseIdentity(user, user ? 'connecting' : 'signed-out');
+      },
       snapshot: receiveFirebaseSnapshot,
       ...(publicFirebaseMode ? {
         publicSnapshot: receivePublicFirebaseSnapshot,
@@ -2058,7 +2176,10 @@ async function launchFirebase() {
         },
       } : {}),
       error: (error) => {
-        if (error.code === 'permission-denied') firebaseIdentity(firebaseUser, 'forbidden');
+        if (openFirebaseMode) {
+          liveStatus = error.code === 'permission-denied' ? 'forbidden' : 'offline';
+          render();
+        } else if (error.code === 'permission-denied') firebaseIdentity(firebaseUser, 'forbidden');
         else {
           liveStatus = 'offline';
           render();
@@ -2066,7 +2187,8 @@ async function launchFirebase() {
         }
       },
     };
-    firebaseClient = guestFirebaseMode ? await createGuestFirebaseSchedule(config, callbacks, schoolData)
+    firebaseClient = openFirebaseMode ? await createOpenFirebaseSchedule(config, callbacks, schoolData)
+      : guestFirebaseMode ? await createGuestFirebaseSchedule(config, callbacks, schoolData)
       : await createFirebaseSchedule(config, callbacks);
     render();
     preparePublicFirebaseEditor();
@@ -2117,7 +2239,7 @@ async function pollLive() {
 
 async function saveLive(proposed, message, onSave, start = false) {
   if (liveWriting) return;
-  if (!liveSnapshot || (!liveSnapshot.revision && !start && !guestEditing())) {
+  if (!liveSnapshot || (!liveSnapshot.revision && !start && !guestEditing() && !openFirebaseMode)) {
     const message = 'เปิดตารางร่วมกันให้พร้อมก่อนบันทึก';
     if (dialog.open) editorError(message);
     else feedback(message, true);
@@ -2174,33 +2296,45 @@ function liveBanner() {
     connected: 'เชื่อมต่อแล้ว', 'signed-out': 'รอเข้าสู่ระบบ', forbidden: 'ยังไม่ได้รับสิทธิ์', setup: 'รอตั้งค่า Firebase',
   };
   const events = liveSnapshot?.events ?? [];
+  if (openFirebaseMode) {
+    const status = {connected: 'พร้อมแก้ไข', connecting: 'กำลังเชื่อมต่อ', setup: 'รอตั้งค่า Firebase', forbidden: 'รอเผยแพร่กฎ Firestore', offline: 'ขาดการเชื่อมต่อ'};
+    const latest = events[0]?.changes[0];
+    return `<section class="card live-banner" aria-label="ตารางออนไลน์ร่วมกัน">
+      <div class="live-banner-head"><div><h2>ตารางออนไลน์ร่วมกัน</h2><span class="live-status live-${liveStatus}">${status[liveStatus] ?? status.connecting}</span></div>
+      ${liveStatus === 'connected' ? btn('copy-live-link', 'คัดลอกลิงก์', '', 'outline') : ''}</div>
+      ${latest ? `<p class="live-latest" aria-live="polite">${esc(liveChangeLabel(latest))}</p>` : ''}
+    </section>`;
+  }
   if (guestEditing() && !publicViewer()) {
     const moved = lessonById(data, liveSnapshot.lastMovedLesson);
     return `<section class="card live-banner" aria-label="ตารางสอนออนไลน์">
       <div class="live-banner-head"><div><h2>ตารางสอนออนไลน์</h2><span class="live-status live-connected">แก้คาบได้ในฐานะผู้เยี่ยมชม</span></div>
-        ${btn('firebase-sign-in', 'เข้าสู่ระบบครู', '', 'outline')}</div>
+        ${btn('staff-access', 'เข้าโหมดครู', '', 'outline')}</div>
       <p>${moved ? `ล่าสุด ${esc(moved.subject)} → วัน${DAYS[moved.day]} คาบ ${moved.period}` : 'ลากคาบไปช่องว่าง หรือแตะคาบเพื่อเลือกวันและคาบใหม่'}</p>
     </section>`;
   }
   if (publicViewer()) {
     const synced = Boolean(firebasePublicSnapshot?.revision);
-    const account = firebaseUser
+    const account = firebaseUser && !firebaseUser.isAnonymous
       ? btn('firebase-sign-out', 'ออกจากระบบ', '', 'outline')
-      : firebaseClient && (liveStatus === 'signed-out' || guestFirebaseMode) ? btn('firebase-sign-in', guestFirebaseMode ? 'เข้าสู่ระบบครู' : 'เข้าสู่ระบบเพื่อแก้ไข', 'users') : '';
+      : firebaseClient && guestFirebaseMode ? btn('staff-access', 'เข้าโหมดครู', 'users')
+        : firebaseClient && liveStatus === 'signed-out' ? btn('firebase-sign-in', 'เข้าสู่ระบบเพื่อแก้ไข', 'users') : '';
     const retry = liveStatus === 'unstarted' ? btn('retry-public-firebase', 'เริ่มตารางกลาง', '', 'outline') : '';
     return `<section class="card live-banner" aria-label="ตารางสอนออนไลน์">
       <div class="live-banner-head"><div><h2>ตารางสอนออนไลน์</h2><span class="live-status${synced ? ' live-connected' : ''}">
         ${synced ? 'อัปเดตจากตารางกลาง' : 'ตารางต้นฉบับ'}</span></div><div>${retry}${account}</div></div>
       ${guestProjectionFailed ? '<p>เชื่อมตารางกลางไม่สำเร็จ ให้ผู้ดูแลตรวจการเผยแพร่กฎ Firestore แล้วโหลดหน้านี้ใหม่</p>' : ''}
       ${guestFirebaseMode && liveStatus === 'offline' ? '<p>เปิดสิทธิ์แก้คาบให้ผู้เยี่ยมชมไม่ได้ ให้ผู้ดูแลตรวจว่าเปิด Anonymous ใน Firebase แล้ว</p>' : ''}
-      ${liveStatus === 'forbidden' ? '<p>บัญชีนี้เปิดดูตารางได้ ให้ผู้ดูแลเพิ่มสิทธิ์ใน Firebase หากต้องการแก้ไข</p>' : ''}
+      ${liveStatus === 'forbidden' ? `<p>${firebaseStaffUsername(firebaseUser)
+        ? 'บัญชีนี้ยังไม่ได้รับสิทธิ์จัดตาราง กรุณาติดต่อฝ่ายวิชาการ'
+        : 'บัญชีนี้เปิดดูตารางได้ ให้ผู้ดูแลเพิ่มสิทธิ์ใน Firebase หากต้องการแก้ไข'}</p>` : ''}
     </section>`;
   }
   const start = guestFirebaseMode ? btn('retry-public-firebase', 'เริ่มตารางกลาง', '', 'outline')
     : firebaseMode ? '<label class="field firebase-import"><span>นำเข้าไฟล์ข้อมูลตาราง JSON</span><input id="firebase-seed-file" type="file" accept=".json,application/json"></label>'
     : btn('start-live', 'เริ่มจากตารางในเครื่องนี้', 'users');
   const account = firebaseMode && (firebaseUser
-    ? btn('firebase-sign-out', 'ออกจากระบบ', '', 'outline')
+    ? btn('firebase-sign-out', guestFirebaseMode ? 'ออกจากโหมดครู' : 'ออกจากระบบ', '', 'outline')
     : liveStatus === 'signed-out' && firebaseClient ? btn('firebase-sign-in', 'เข้าสู่ระบบด้วย Google', 'users') : '');
   return `<section class="card live-banner" aria-label="การจัดตารางออนไลน์">
     <div class="live-banner-head"><div><h2>ตารางออนไลน์ร่วมกัน</h2><span class="live-status live-${liveStatus}">${labels[liveStatus]}</span></div>
@@ -2267,6 +2401,7 @@ function render() {
       ${schoolData && sitesRoutes ? '<a class="switch-dataset" href="/downloads/tarang-kru-github.zip">ดาวน์โหลดซอร์ส GitHub</a>' : ''}
       ${schoolData && sitesRoutes ? '<a class="switch-dataset" href="/downloads/tarang-kru-firebase.zip">ดาวน์โหลด Firebase สำหรับ GitHub</a>' : ''}
       ${schoolData && sitesRoutes ? '<a class="switch-dataset" href="/downloads/tarang-kru-firebase-guest.zip">ดาวน์โหลดรุ่นแก้คาบแบบผู้เยี่ยมชม</a>' : ''}
+      ${schoolData && sitesRoutes ? '<a class="switch-dataset" href="/downloads/tarang-kru-firebase-open.zip">ดาวน์โหลดรุ่นเปิดเว็บแล้วแก้ได้เลย</a>' : ''}
       ${liveMode && !firebaseMode ? '<a class="switch-dataset" href="/school#schedule">ตารางในเครื่องนี้</a>' :
         liveAvailable ? '<a class="switch-dataset" href="/school/live#schedule">ตารางออนไลน์ร่วมกัน</a>' : ''}
       ${navigation.map(([id, [label, glyph]]) => `
@@ -2895,6 +3030,41 @@ function editorError(message) {
   error.hidden = !message;
 }
 
+function openStaffAccess() {
+  if (!guestFirebaseMode || !firebaseClient) return;
+  editorState = {type: 'staff-access'};
+  openEditor('เข้าโหมดครู', `<p>ใช้ Username กับรหัสผ่านของครูเพื่อจัดตารางสอนและจัดครูสอนแทน</p>
+    ${field('Username', '<input type="text" name="username" autocomplete="username" autocapitalize="characters" spellcheck="false" placeholder="เช่น T215 หรือ KP017" maxlength="5" required>')}
+    ${field('รหัสผ่าน', '<input type="password" name="password" autocomplete="current-password" required>')}
+    <div class="form-related">${btn('firebase-sign-in', 'ผู้ดูแลเข้าสู่ระบบด้วย Google', 'users', 'text-btn')}</div>`, 'เข้าใช้งาน');
+}
+
+async function submitStaffAccess(form, {username, password}) {
+  const submit = form.querySelector('button[type="submit"]');
+  if (submit.disabled) return;
+  if (!/^(?:t|kp)[0-9]{3}$/i.test(username.trim())) {
+    editorError('กรุณากรอก Username เช่น T215 หรือ KP017');
+    form.elements.username.focus();
+    return;
+  }
+  submit.disabled = true;
+  editorError('');
+  try {
+    await firebaseClient.signInAsStaff(username, password);
+  } catch (error) {
+    if (!form.isConnected || !dialog.open) return;
+    const messages = {
+      'auth/operation-not-allowed': 'ผู้ดูแลยังไม่ได้เปิดการเข้าสู่ระบบด้วย Username ใน Firebase',
+      'auth/too-many-requests': 'ลองหลายครั้งเกินไป กรุณารอสักครู่แล้วลองใหม่',
+      'auth/network-request-failed': 'เชื่อมต่อไม่ได้ กรุณาตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง',
+    };
+    editorError(messages[error.code] ?? 'Username หรือรหัสผ่านไม่ถูกต้อง');
+    form.elements.password.select();
+  } finally {
+    submit.disabled = false;
+  }
+}
+
 function guestPeriodOptions(lesson, day, selectedPeriod) {
   return option('', 'เลือกคาบว่าง', selectedPeriod) + PERIODS.map((_, index) => {
     const period = index + 1;
@@ -3348,7 +3518,7 @@ function editRequest(id, fromLesson, onDate) {
       ${field('วันที่สอนแทน', `<input type="date" name="date" value="${date}" required>`, 'span-two')}
       ${field('คาบที่ต้องการครูสอนแทน', '<select name="lessonId" required></select>', 'span-two')}</div>`}
     <div id="request-choice"></div>
-    ${field('เหตุผล (ถ้ามี)', `<input name="reason" value="${esc(request?.reason)}" placeholder="เช่น ลาป่วย ติดประชุม หรือไปราชการ" maxlength="120">`)}
+    ${openFirebaseMode ? '' : field('เหตุผล (ถ้ามี)', `<input name="reason" value="${esc(request?.reason)}" placeholder="เช่น ลาป่วย ติดประชุม หรือไปราชการ" maxlength="120">`)}
     ${field('ครูสอนแทน', '<select name="coverId"></select>')}
     <p class="form-hint" id="availability-hint"></p><div id="suggested-cover"></div>`, 'บันทึกรายการ',
     request ? btn('delete-request', 'ลบรายการ', 'trash', 'danger-text', idAttr(request.id)) : '');
@@ -3443,7 +3613,7 @@ function submitRequest(values, id) {
   const lesson = lessonById(data, values.lessonId);
   if (!existing && (!lesson || lesson.duty || !values.date || dayIndex(values.date) !== lesson.day)) return editorError('กรุณาเลือกวันที่และคาบสอน');
   if (!existing && linkedRequest(data, lesson.id, values.date)) return editorError('คาบนี้มีรายการสอนแทนแล้ว');
-  const request = {...(existing ?? lessonAsRequest(lesson, values.date)), id: id || uid(), reason: values.reason.trim(), coverId: values.coverId || ''};
+  const request = {...(existing ?? lessonAsRequest(lesson, values.date)), id: id || uid(), reason: values.reason?.trim() ?? '', coverId: values.coverId || ''};
   if (request.coverId && request.coverId !== existing?.coverId && !availableTeachers(data, request).some((teacher) => teacher.id === request.coverId)) {
     return editorError('ครูที่เลือกไม่ว่างในคาบนี้ กรุณาเลือกครูคนอื่น');
   }
@@ -3515,6 +3685,7 @@ const actions = {
   'firebase-sign-in': () => {
     firebaseClient?.signIn().catch(() => feedback('เข้าสู่ระบบ Google ไม่สำเร็จ กรุณาตรวจว่าบล็อกหน้าต่างเข้าสู่ระบบหรือไม่', true));
   },
+  'staff-access': openStaffAccess,
   'firebase-sign-out': () => {
     firebaseClient?.signOut().catch(() => feedback('ออกจากระบบไม่สำเร็จ กรุณาลองอีกครั้ง', true));
   },
@@ -3675,6 +3846,7 @@ dialog.addEventListener('submit', (event) => {
   const values = Object.fromEntries(new FormData(event.target));
   const {type, id, run} = editorState;
   if (type === 'confirmation') return run();
+  if (type === 'staff-access') return void submitStaffAccess(event.target, values);
   const submit = {lesson: submitLesson, teacher: submitTeacher, request: submitRequest, absence: submitAbsence, planner: submitPlanner};
   submit[type](values, id);
 });
