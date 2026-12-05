@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="th" data-host="firebase-public">
+<html lang="th" data-host="firebase-guest">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -1492,6 +1492,230 @@ async function createFirebaseSchedule(config, callbacks, load = (name) => import
 }
 
 
+function decodeGuestBase(document) {
+  if (!document.exists()) return {revision: 0, state: null};
+  const {revision, scheduleJson} = document.data();
+  const state = JSON.parse(scheduleJson);
+  if (!Number.isSafeInteger(revision) || revision < 1 || !liveStateIsValid(state)) {
+    throw new Error('อ่านตารางกลางไม่ได้');
+  }
+  return {revision, state: publicSchedule(state)};
+}
+
+function combineGuestTimetable(published, privateTable, storedMoves, seed) {
+  const baseRevision = Math.max(published.revision, privateTable?.revision ?? 0);
+  const data = privateTable?.state ?? published.state ?? seed;
+  const moves = storedMoves?.baseRevision === baseRevision ? storedMoves : null;
+  const changes = moves?.changes ?? {};
+  const lessons = data.lessons.map((lesson) => {
+    const position = changes[lesson.id];
+    return position && !lesson.duty ? {...lesson, day: position.day, period: position.period} : lesson;
+  });
+  return {
+    revision: baseRevision + (moves?.revision ?? 0),
+    state: {...data, lessons},
+    initialized: Boolean(privateTable?.state),
+    events: privateTable?.events ?? [],
+    lastMovedLesson: moves?.lastLesson,
+  };
+}
+
+function findGuestMove(current, proposed) {
+  if (proposed.lessons.length !== current.lessons.length) return null;
+  const previous = new Map(current.lessons.map((lesson) => [lesson.id, lesson]));
+  let move = null;
+  for (const lesson of proposed.lessons) {
+    const before = previous.get(lesson.id);
+    if (!before) return null;
+    const {id, day, period} = lesson;
+    if (JSON.stringify({...before, day, period}) !== JSON.stringify(lesson)) return null;
+    if (day === before.day && period === before.period) continue;
+    if (move || before.duty) return null;
+    move = {id, day, period};
+  }
+  return move;
+}
+
+async function createGuestFirebaseSchedule(config, callbacks, seed, load = (name) => import(firebaseSdk + 'firebase-' + name + '.js')) {
+  if (missingFirebaseConfig(config)) {
+    const error = new Error('ยังไม่ได้ตั้งค่า Firebase Web App');
+    error.code = 'firebase_config_missing';
+    throw error;
+  }
+  const [appSdk, authSdk, firestore] = await Promise.all([load('app'), load('auth'), load('firestore')]);
+  const app = appSdk.initializeApp(config);
+  const auth = authSdk.getAuth(app);
+  const database = firestore.getFirestore(app);
+  const privateRef = firestore.doc(database, 'timetables', 'school');
+  const publicRef = firestore.doc(database, 'publicTimetables', 'school');
+  const movesRef = firestore.doc(database, 'guestPlacements', 'school');
+  const limitsRef = firestore.doc(database, 'timetableEditorLimits', 'school');
+  const provider = new authSdk.GoogleAuthProvider();
+  provider.setCustomParameters({prompt: 'select_account'});
+
+  let published;
+  let moves;
+  let privateTable;
+  let stopPrivate;
+  let startingGuest = false;
+
+  function emit() {
+    if (!published || moves === undefined) return;
+    const viewing = combineGuestTimetable(published, null, moves, seed);
+    callbacks.publicSnapshot({...viewing, revision: published.revision || moves?.revision ? viewing.revision : 0});
+    const user = auth.currentUser;
+    if (!user) return;
+    if (user.isAnonymous) callbacks.snapshot(viewing);
+    else if (privateTable && (!privateTable.state || privateTable.revision >= published.revision)) {
+      callbacks.snapshot(combineGuestTimetable(published, privateTable, moves, seed));
+    }
+  }
+
+  function listen(ref, consume, error) {
+    return firestore.onSnapshot(ref, {includeMetadataChanges: true}, (doc) => {
+      if (doc.metadata.fromCache || doc.metadata.hasPendingWrites) return;
+      try {
+        consume(doc);
+        emit();
+      } catch (failure) {
+        error(failure);
+      }
+    }, error);
+  }
+
+  listen(publicRef, (doc) => {published = decodeGuestBase(doc);}, callbacks.publicError);
+  listen(movesRef, (doc) => {moves = doc.data() ?? null;}, callbacks.publicError);
+  authSdk.onAuthStateChanged(auth, (user) => {
+    stopPrivate?.();
+    stopPrivate = null;
+    privateTable = null;
+    callbacks.auth(user);
+    if (!user && !startingGuest) {
+      startingGuest = true;
+      authSdk.signInAnonymously(auth).catch(callbacks.error).finally(() => {startingGuest = false;});
+    } else if (user && !user.isAnonymous) {
+      stopPrivate = listen(privateRef, (doc) => {privateTable = decodeFirebaseSchedule(doc);}, callbacks.error);
+    }
+    emit();
+  }, callbacks.error);
+
+  function limitsRecord(state, revision) {
+    const today = todayInBangkok();
+    const requests = state.requests.filter((request) => request.date >= today);
+    const coverSlots = new Map();
+    for (const request of requests) {
+      if (!request.coverId) continue;
+      const slots = coverSlots.get(request.coverId) ?? new Set();
+      slots.add(dayIndex(request.date) * 7 + request.period);
+      coverSlots.set(request.coverId, slots);
+    }
+    return {
+      revision,
+      lessonIds: [...new Set(requests.map((request) => request.lessonId))],
+      movableLessonIds: state.lessons.filter((lesson) => !lesson.duty).map((lesson) => lesson.id),
+      blockedSlots: Object.fromEntries(state.lessons.filter((lesson) => coverSlots.has(lesson.teacherId))
+        .map((lesson) => [lesson.id, [...coverSlots.get(lesson.teacherId)]])),
+      updatedAt: firestore.serverTimestamp(),
+    };
+  }
+
+  function publicRecord(state, revision) {
+    return {revision, scheduleJson: JSON.stringify(publicSchedule(state)), updatedAt: firestore.serverTimestamp()};
+  }
+
+  function clearedMoves(revision) {
+    return {revision: 0, baseRevision: revision, changes: {}, lastLesson: '', updatedAt: firestore.serverTimestamp()};
+  }
+
+  function ensurePublic() {
+    return firestore.runTransaction(database, async (transaction) => {
+      const privateState = decodeFirebaseSchedule(await transaction.get(privateRef));
+      const visible = decodeGuestBase(await transaction.get(publicRef));
+      const priorLimits = (await transaction.get(limitsRef)).data();
+      if (!privateState.state) return;
+      const updated = limitsRecord(privateState.state, privateState.revision);
+      if (visible.revision < privateState.revision) transaction.set(publicRef, publicRecord(privateState.state, privateState.revision));
+      if (priorLimits?.revision !== updated.revision || JSON.stringify(priorLimits.lessonIds) !== JSON.stringify(updated.lessonIds)
+        || JSON.stringify(priorLimits.movableLessonIds) !== JSON.stringify(updated.movableLessonIds)
+        || JSON.stringify(priorLimits.blockedSlots) !== JSON.stringify(updated.blockedSlots)) {
+        transaction.set(limitsRef, updated);
+      }
+    });
+  }
+
+  async function readCurrent(get, guest) {
+    const visible = decodeGuestBase(await get(publicRef));
+    const placements = (await get(movesRef)).data();
+    const staff = guest ? null : decodeFirebaseSchedule(await get(privateRef));
+    return {visible, placements, snapshot: combineGuestTimetable(visible, staff, placements, seed)};
+  }
+
+  async function api(revision, proposed) {
+    const user = auth.currentUser;
+    if (!user) throw new Error('กำลังเชื่อมต่อผู้ร่วมจัดตาราง');
+    const guest = user.isAnonymous;
+    const getServer = (ref) => firestore.getDocFromServer(ref);
+    if (!proposed) return (await readCurrent(getServer, guest)).snapshot;
+    if (!liveStateIsValid(proposed)) throw new Error('ข้อมูลตารางไม่ตรงกับรูปแบบที่รองรับ');
+
+    const commit = async (transaction) => {
+      const {visible, placements, snapshot: latest} = await readCurrent((ref) => transaction.get(ref), guest);
+      if (latest.revision !== revision) return {conflict: true};
+      if (guest) {
+        const move = findGuestMove(latest.state, proposed);
+        if (!move) throw new Error('ผู้เยี่ยมชมแก้วันและคาบได้ทีละคาบ');
+        const lesson = proposed.lessons.find((entry) => entry.id === move.id);
+        const conflict = lessonConflict(latest.state, lesson, todayInBangkok());
+        if (conflict) throw new Error(conflict);
+        const previous = placements?.baseRevision === visible.revision ? placements.changes : {};
+        transaction.set(movesRef, {
+          baseRevision: visible.revision, revision: revision - visible.revision + 1,
+          lastLesson: move.id, changes: {...previous, [move.id]: {day: move.day, period: move.period}},
+          updatedAt: firestore.serverTimestamp(),
+        });
+        return {...latest, revision: revision + 1, state: proposed, lastMovedLesson: move.id};
+      }
+
+      if (latest.initialized) {
+        const conflict = validateLiveChanges(latest.state, proposed, todayInBangkok());
+        if (conflict) throw new Error(conflict);
+      }
+      const stateJson = JSON.stringify(proposed);
+      if (new TextEncoder().encode(stateJson).byteLength > firebaseStateLimit) {
+        throw new Error('ตารางมีขนาดเกินขีดจำกัดการจัดเก็บของ Firebase');
+      }
+      const next = revision + 1;
+      const event = {revision: next, time: Date.now(), actor: (user.displayName || user.email || 'ผู้ร่วมจัดตาราง').slice(0, 100),
+        changes: describeScheduleEdit(latest.initialized ? latest.state : null, proposed)};
+      const events = [event, ...latest.events].slice(0, 12);
+      transaction.set(privateRef, {revision: next, stateJson, eventsJson: JSON.stringify(events),
+        updatedBy: user.uid, updatedAt: firestore.serverTimestamp()});
+      transaction.set(publicRef, publicRecord(proposed, next));
+      transaction.set(movesRef, clearedMoves(next));
+      transaction.set(limitsRef, limitsRecord(proposed, next));
+      return {revision: next, state: proposed, initialized: true, events};
+    };
+
+    try {
+      return await firestore.runTransaction(database, commit);
+    } catch (error) {
+      if (!['permission-denied', 'aborted'].includes(error.code)) throw error;
+      const latest = (await readCurrent(getServer, guest)).snapshot;
+      if (latest.revision !== revision) return {conflict: true};
+      if (guest && error.code === 'permission-denied') throw new Error('คาบนี้ยังย้ายไม่ได้ อาจมีรายการสอนแทน หรือผู้ดูแลต้องเผยแพร่กฎและเปิดตารางครั้งแรก');
+      throw error;
+    }
+  }
+
+  return {
+    api,
+    ensurePublic,
+    signIn: () => authSdk.signInWithPopup(auth, provider),
+    signOut: () => authSdk.signOut(auth),
+  };
+}
+
+
 const root = document.querySelector('#main');
 const sidebar = document.querySelector('#sidebar');
 const header = document.querySelector('#topbar');
@@ -1503,7 +1727,8 @@ const sourceBlocks = new Map(schoolData?.lessons.filter((lesson) => lesson.block
 const key = schoolData ? 'tarang-kru-korat-2569-2' : 'tarang-kru-v1';
 const today = todayInBangkok();
 const hostedAi = location.protocol === 'https:' && typeof fetch === 'function';
-const publicFirebaseMode = document.documentElement.dataset.host === 'firebase-public';
+const guestFirebaseMode = document.documentElement.dataset.host === 'firebase-guest';
+const publicFirebaseMode = guestFirebaseMode || document.documentElement.dataset.host === 'firebase-public';
 const firebaseMode = publicFirebaseMode || document.documentElement.dataset.host === 'firebase';
 const sitesRoutes = !firebaseMode && location.protocol.startsWith('http');
 const onlinePlannerAvailable = hostedAi && !firebaseMode;
@@ -1518,7 +1743,10 @@ let pendingFirebaseSnapshot;
 let firebaseUpdateTimer;
 let firebasePublicSnapshot;
 let firebasePreparedFor;
+let guestProjectionFailed = false;
 const publicViewer = () => publicFirebaseMode && !liveSnapshot?.state;
+const guestEditing = () => guestFirebaseMode && Boolean(firebaseUser?.isAnonymous);
+const scheduleOnly = () => publicViewer() || guestEditing();
 const liveEndpoint = '/api/live-schedule';
 const currentWeek = startOfWeek(today);
 const nav = {
@@ -1582,6 +1810,7 @@ function slotContent(date, day, period, {compact, byTeacher, daily = false, entr
   const {regular, covers} = entries;
   if (!regular.length && !covers.length) {
     if (compact || publicViewer()) return '<span class="slot-empty" aria-label="คาบว่าง">—</span>';
+    if (guestEditing()) return '<span class="add-slot" aria-label="คาบว่าง">—</span>';
     return `<button type="button" class="add-slot" data-action="choose-slot" data-day="${day}" data-period="${period}"
       aria-label="เลือกคาบ ${period} วัน${DAYS[day]}">${daily ? icon('plus', 17) + '<span>คาบว่าง</span>' : '<span aria-hidden="true">—</span>'}</button>`;
   }
@@ -1667,7 +1896,8 @@ async function liveApi(revision, state) {
 function applyLiveSnapshot(snapshot) {
   liveSnapshot = snapshot;
   if (snapshot.state) data = snapshot.state;
-  liveStatus = snapshot.revision ? 'connected' : 'unstarted';
+  const connected = guestFirebaseMode ? guestEditing() || snapshot.initialized : snapshot.revision;
+  liveStatus = connected ? 'connected' : 'unstarted';
 }
 
 function receiveFirebaseSnapshot(snapshot) {
@@ -1700,11 +1930,12 @@ function firebaseIdentity(user, status) {
   if (dialog.open) dialog.close();
   placementArmed = false;
   movingLessonId = '';
-  if (publicViewer()) page = 'schedule';
+  if (scheduleOnly()) page = 'schedule';
   render();
 }
 
 function receivePublicFirebaseSnapshot(snapshot) {
+  guestProjectionFailed = false;
   firebasePublicSnapshot = snapshot;
   if (!publicViewer()) return;
   data = loadDeviceData();
@@ -1712,10 +1943,10 @@ function receivePublicFirebaseSnapshot(snapshot) {
 }
 
 function preparePublicFirebaseEditor() {
-  if (!publicFirebaseMode || !firebaseClient || !firebaseUser || !liveSnapshot || firebasePreparedFor === firebaseUser.uid) return;
+  if (!publicFirebaseMode || !firebaseClient || !firebaseUser || guestEditing() || !liveSnapshot || firebasePreparedFor === firebaseUser.uid) return;
   firebasePreparedFor = firebaseUser.uid;
-  if (!liveSnapshot.revision) {
-    void saveLive(schoolData, 'เปิดใช้ตารางกลางแล้ว', undefined, true);
+  if (guestFirebaseMode ? !liveSnapshot.initialized : !liveSnapshot.revision) {
+    void saveLive(guestFirebaseMode ? data : schoolData, 'เปิดใช้ตารางกลางแล้ว', undefined, true);
   } else {
     firebaseClient.ensurePublic().catch(() => feedback('อัปเดตตารางสาธารณะไม่สำเร็จ กรุณาตรวจการเผยแพร่กฎ Firestore', true));
   }
@@ -1724,12 +1955,16 @@ function preparePublicFirebaseEditor() {
 async function launchFirebase() {
   const config = globalThis.tarangFirebaseConfig;
   try {
-    firebaseClient = await createFirebaseSchedule(config, {
+    const callbacks = {
       auth: (user) => firebaseIdentity(user, user ? 'connecting' : 'signed-out'),
       snapshot: receiveFirebaseSnapshot,
       ...(publicFirebaseMode ? {
         publicSnapshot: receivePublicFirebaseSnapshot,
-        publicError: () => {},
+        publicError: () => {
+          if (!guestFirebaseMode) return;
+          guestProjectionFailed = true;
+          render();
+        },
       } : {}),
       error: (error) => {
         if (error.code === 'permission-denied') firebaseIdentity(firebaseUser, 'forbidden');
@@ -1739,7 +1974,9 @@ async function launchFirebase() {
           feedback(error.message, true);
         }
       },
-    });
+    };
+    firebaseClient = guestFirebaseMode ? await createGuestFirebaseSchedule(config, callbacks, schoolData)
+      : await createFirebaseSchedule(config, callbacks);
     render();
     preparePublicFirebaseEditor();
   } catch (error) {
@@ -1789,7 +2026,7 @@ async function pollLive() {
 
 async function saveLive(proposed, message, onSave, start = false) {
   if (liveWriting) return;
-  if (!liveSnapshot || (!liveSnapshot.revision && !start)) {
+  if (!liveSnapshot || (!liveSnapshot.revision && !start && !guestEditing())) {
     const message = 'เปิดตารางร่วมกันให้พร้อมก่อนบันทึก';
     if (dialog.open) editorError(message);
     else feedback(message, true);
@@ -1846,19 +2083,30 @@ function liveBanner() {
     connected: 'เชื่อมต่อแล้ว', 'signed-out': 'รอเข้าสู่ระบบ', forbidden: 'ยังไม่ได้รับสิทธิ์', setup: 'รอตั้งค่า Firebase',
   };
   const events = liveSnapshot?.events ?? [];
+  if (guestEditing() && !publicViewer()) {
+    const moved = lessonById(data, liveSnapshot.lastMovedLesson);
+    return `<section class="card live-banner" aria-label="ตารางสอนออนไลน์">
+      <div class="live-banner-head"><div><h2>ตารางสอนออนไลน์</h2><span class="live-status live-connected">แก้คาบได้ในฐานะผู้เยี่ยมชม</span></div>
+        ${btn('firebase-sign-in', 'เข้าสู่ระบบครู', '', 'outline')}</div>
+      <p>${moved ? `ล่าสุด ${esc(moved.subject)} → วัน${DAYS[moved.day]} คาบ ${moved.period}` : 'ลากคาบไปช่องว่าง หรือแตะคาบเพื่อเลือกวันและคาบใหม่'}</p>
+    </section>`;
+  }
   if (publicViewer()) {
     const synced = Boolean(firebasePublicSnapshot?.revision);
     const account = firebaseUser
       ? btn('firebase-sign-out', 'ออกจากระบบ', '', 'outline')
-      : firebaseClient && liveStatus === 'signed-out' ? btn('firebase-sign-in', 'เข้าสู่ระบบเพื่อแก้ไข', 'users') : '';
+      : firebaseClient && (liveStatus === 'signed-out' || guestFirebaseMode) ? btn('firebase-sign-in', guestFirebaseMode ? 'เข้าสู่ระบบครู' : 'เข้าสู่ระบบเพื่อแก้ไข', 'users') : '';
     const retry = liveStatus === 'unstarted' ? btn('retry-public-firebase', 'เริ่มตารางกลาง', '', 'outline') : '';
     return `<section class="card live-banner" aria-label="ตารางสอนออนไลน์">
       <div class="live-banner-head"><div><h2>ตารางสอนออนไลน์</h2><span class="live-status${synced ? ' live-connected' : ''}">
         ${synced ? 'อัปเดตจากตารางกลาง' : 'ตารางต้นฉบับ'}</span></div><div>${retry}${account}</div></div>
+      ${guestProjectionFailed ? '<p>เชื่อมตารางกลางไม่สำเร็จ ให้ผู้ดูแลตรวจการเผยแพร่กฎ Firestore แล้วโหลดหน้านี้ใหม่</p>' : ''}
+      ${guestFirebaseMode && liveStatus === 'offline' ? '<p>เปิดสิทธิ์แก้คาบให้ผู้เยี่ยมชมไม่ได้ ให้ผู้ดูแลตรวจว่าเปิด Anonymous ใน Firebase แล้ว</p>' : ''}
       ${liveStatus === 'forbidden' ? '<p>บัญชีนี้เปิดดูตารางได้ ให้ผู้ดูแลเพิ่มสิทธิ์ใน Firebase หากต้องการแก้ไข</p>' : ''}
     </section>`;
   }
-  const start = firebaseMode ? '<label class="field firebase-import"><span>นำเข้าไฟล์ข้อมูลตาราง JSON</span><input id="firebase-seed-file" type="file" accept=".json,application/json"></label>'
+  const start = guestFirebaseMode ? btn('retry-public-firebase', 'เริ่มตารางกลาง', '', 'outline')
+    : firebaseMode ? '<label class="field firebase-import"><span>นำเข้าไฟล์ข้อมูลตาราง JSON</span><input id="firebase-seed-file" type="file" accept=".json,application/json"></label>'
     : btn('start-live', 'เริ่มจากตารางในเครื่องนี้', 'users');
   const account = firebaseMode && (firebaseUser
     ? btn('firebase-sign-out', 'ออกจากระบบ', '', 'outline')
@@ -1907,8 +2155,8 @@ function render() {
   if (!teacherById(data, selectedTeacher)) selectedTeacher = data.teachers[0]?.id ?? '';
   if (!teacherById(data, paletteTeacher)) setPaletteTeacher(selectedTeacher);
 
-  const navigation = Object.entries(nav).filter(([id]) => !publicViewer() || id === 'schedule');
-  document.getElementById('mobile-nav').classList.toggle('nav-public', publicViewer());
+  const navigation = Object.entries(nav).filter(([id]) => !scheduleOnly() || id === 'schedule');
+  document.getElementById('mobile-nav').classList.toggle('nav-public', scheduleOnly());
   document.getElementById('mobile-nav').innerHTML = navigation.map(([id, [label, glyph]]) => `
     <a href="#${id}" ${page === id ? 'aria-current="page"' : ''}>
       <span class="mobile-nav-icon">${icon(glyph, 21)}${id === 'coverage' && pending.length ? `<i class="mobile-count">${pending.length}</i>` : ''}</span>
@@ -1924,6 +2172,7 @@ function render() {
         : '<a class="switch-dataset" href="/school#schedule">ตารางโรงเรียนโคราชพิทยาคม</a>') : ''}
       ${schoolData && sitesRoutes ? '<a class="switch-dataset" href="/downloads/tarang-kru-github.zip">ดาวน์โหลดซอร์ส GitHub</a>' : ''}
       ${schoolData && sitesRoutes ? '<a class="switch-dataset" href="/downloads/tarang-kru-firebase.zip">ดาวน์โหลด Firebase สำหรับ GitHub</a>' : ''}
+      ${schoolData && sitesRoutes ? '<a class="switch-dataset" href="/downloads/tarang-kru-firebase-guest.zip">ดาวน์โหลดรุ่นแก้คาบแบบผู้เยี่ยมชม</a>' : ''}
       ${liveMode && !firebaseMode ? '<a class="switch-dataset" href="/school#schedule">ตารางในเครื่องนี้</a>' :
         liveAvailable ? '<a class="switch-dataset" href="/school/live#schedule">ตารางออนไลน์ร่วมกัน</a>' : ''}
       ${navigation.map(([id, [label, glyph]]) => `
@@ -2019,7 +2268,7 @@ function schedule() {
   const title = schoolData ? 'ตารางสอน' + esc(schoolData.schoolName) : 'ตารางสอน';
   const description = schoolData ? esc(schoolData.term) : 'จัดคาบเรียนประจำสัปดาห์ และดูการสอนแทนตามวันที่';
   const range = scheduleRange();
-  return pageHeading(title, description, publicViewer() ? '' : actions, 'schedule-heading') + `
+  return pageHeading(title, description, scheduleOnly() ? '' : actions, 'schedule-heading') + `
     <section class="card schedule-full${placementArmed ? ' placing-lesson' : ''}">
       <div class="schedule-toolbar">
         <div class="week-nav">${iconBtn('previous-week', 'left', 'สัปดาห์ก่อนหน้า')}<strong>${weekLabel(week)}</strong>${iconBtn('next-week', 'right', 'สัปดาห์ถัดไป')}
@@ -2036,7 +2285,7 @@ function schedule() {
           ${[['week', 'รายสัปดาห์'], ['day', 'รายวัน']].map(([id, label]) => `<button type="button" class="${range === id ? 'active' : ''}"
             data-action="select-range" data-id="${id}" aria-pressed="${range === id}">${label}</button>`).join('')}
         </div>
-        ${publicViewer() ? '' : `<span class="schedule-caption">${range === 'day' ? 'แตะคาบเพื่อแก้ไขหรือย้าย' : 'เลือกคาบเพื่อแก้ไข หรือกดช่องว่างเพื่อเพิ่มคาบ'}</span>`}
+        ${publicViewer() ? '' : `<span class="schedule-caption">${guestEditing() ? 'ลากคาบไปยังช่องว่าง หรือแตะคาบเพื่อเปลี่ยนวันและคาบ' : range === 'day' ? 'แตะคาบเพื่อแก้ไขหรือย้าย' : 'เลือกคาบเพื่อแก้ไข หรือกดช่องว่างเพื่อเพิ่มคาบ'}</span>`}
       </div>
       <div class="schedule-export-toolbar">
         <span>ดาวน์โหลดตารางทั้งสัปดาห์</span>
@@ -2045,7 +2294,7 @@ function schedule() {
           ${btn('export-pdf', 'เอกสาร PDF', 'download', 'outline', exportingSchedule ? 'disabled' : '')}
         </div>
       </div>
-      ${data.teachers.length && !publicViewer() ? schedulePalette() : ''}
+      ${data.teachers.length && !scheduleOnly() ? schedulePalette() : ''}
       <div id="placement-notice" aria-live="polite">${placementNotice()}</div>
       ${range === 'day' ? dailyAgenda(week) : timetable(week, false)}
       ${publicViewer() ? '' : `<div class="schedule-note">${icon('info', 16)} การแก้ไขคาบประจำจะมีผลกับตารางทุกสัปดาห์</div>`}
@@ -2147,7 +2396,7 @@ function placeLesson(draft, slot) {
   const error = placementError(draft, slot);
   if (error) return feedback(error, true);
   if (placementArmed) setPlacement(false);
-  if (!lesson.room && !lesson.duty) return editLesson(slot, undefined, lesson);
+  if (!guestEditing() && !lesson.room && !lesson.duty) return editLesson(slot, undefined, lesson);
   lesson.id ||= uid();
   saveLesson(lesson, draft.id ? 'ย้ายคาบสอนแล้ว' : 'เพิ่มคาบสอนแล้ว');
 }
@@ -2155,7 +2404,7 @@ function placeLesson(draft, slot) {
 function startDrag(source) {
   if (!source) return false;
   const draft = source.dataset.dragSource === 'lesson' ? lessonById(data, source.dataset.id) : paletteDraft();
-  if (!draft?.subject || !draft.teacherId) return false;
+  if (!draft?.subject || !draft.teacherId || (guestEditing() && draft.duty)) return false;
   drag = {draft, source, slot: null};
   source.classList.add('drag-origin');
   root.querySelector('.schedule-full').classList.add('dragging-lesson');
@@ -2287,7 +2536,7 @@ function lessonTile(lesson, date, compact, byTeacher, isCover = false) {
   const action = isCover ? 'edit-request' : 'edit-lesson';
   const {detail, courseInfo} = lessonDetail({...lessonCourse(lesson, isCover), room: lesson.room}, byTeacher, request?.coverId || lesson.teacherId);
   const title = [lesson.subject, detail, courseInfo].filter(Boolean).join(' · ');
-  const viewOnly = publicViewer();
+  const viewOnly = publicViewer() || guestEditing() && lesson.duty;
   const movable = !viewOnly && !compact && !isCover;
   const tag = viewOnly ? 'div' : 'button';
   const editing = viewOnly ? '' : `type="button" data-action="${action}" ${idAttr(lesson.id)} data-date="${date}"`;
@@ -2321,7 +2570,7 @@ function blockCell(lessons, date, day, currentDay, byTeacher) {
       ${detail ? `<span class="lesson-room">${esc(detail)}</span>` : ''}
       ${courseInfo ? `<span class="course-info">${esc(courseInfo)}</span>` : ''}
       <strong>${esc(first.subject)}</strong>
-      ${publicViewer() ? '' : `<div class="block-periods">${lessons.map(({id, period}) => `
+      ${publicViewer() || (guestEditing() && first.duty) ? '' : `<div class="block-periods">${lessons.map(({id, period}) => `
         <div class="schedule-cell block-slot" data-drop-slot data-day="${day}" data-period="${period}">
           <button type="button" draggable="true" data-drag-source="lesson" data-action="edit-lesson"
             ${idAttr(id)} data-date="${date}" aria-label="${esc(first.subject)} คาบ ${period}">คาบ ${period}<span class="drag-grip" aria-hidden="true">${icon('grip', 14)}</span></button>
@@ -2547,6 +2796,16 @@ function editorError(message) {
 
 function editLesson(target, id, draft) {
   const lesson = lessonById(data, id);
+  if (guestEditing()) {
+    if (!lesson || lesson.duty) return;
+    editorState = {type: 'lesson', id};
+    openEditor('ย้ายคาบสอน', `<div class="request-summary"><strong>${esc(lesson.subject)}</strong>
+      <small>${esc([lesson.room, lesson.code].filter(Boolean).join(' · '))}</small></div>
+      <div class="form-grid">${field('วัน', `<select name="day">${DAYS.map((name, index) => option(index, name, lesson.day)).join('')}</select>`)}
+      ${field('คาบ', `<select name="period">${PERIODS.map((_, index) => option(index + 1, 'คาบ ' + (index + 1), lesson.period)).join('')}</select>`)}
+      </div>`, 'บันทึกการย้าย');
+    return;
+  }
   const day = lesson?.day ?? Number(target.dataset.day ?? (page === 'schedule' && scheduleRange() === 'day' ? selectedDay : Math.min(dayIndex(today), 4)));
   const period = lesson?.period ?? Number(target.dataset.period ?? 1);
   const date = target.dataset.date ?? shiftDate(page === 'dashboard' ? currentWeek : week, day);
@@ -3026,6 +3285,15 @@ function putItem(items, item) {
 
 function submitLesson(values, id) {
   const previous = lessonById(data, id);
+  if (guestEditing()) {
+    if (!previous || previous.duty) return;
+    const lesson = {...previous, day: Number(values.day), period: Number(values.period)};
+    if (lesson.day === previous.day && lesson.period === previous.period) return;
+    const conflict = lessonConflict(data, lesson, today);
+    if (conflict) return editorError(conflict);
+    saveLesson(lesson, 'บันทึกการย้ายคาบแล้ว');
+    return;
+  }
   const lesson = {...previous, id: id || uid(), day: Number(values.day), period: Number(values.period),
     room: normalizeRoom(values.room ?? previous?.room ?? ''), subject: values.subject.trim(), teacherId: values.teacherId};
   if (values.code !== undefined) lesson.code = values.code.trim();
@@ -3082,7 +3350,7 @@ function deleteTeacher(id) {
 
 function readRoute() {
   const [path, query] = location.hash.slice(1).split('?');
-  page = publicViewer() ? 'schedule' : Object.hasOwn(nav, path) ? path : schoolData ? 'schedule' : 'dashboard';
+  page = scheduleOnly() ? 'schedule' : Object.hasOwn(nav, path) ? path : schoolData ? 'schedule' : 'dashboard';
   if (page === 'coverage') {
     const params = new URLSearchParams(query);
     const status = params.get('status');
