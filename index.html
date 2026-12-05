@@ -105,6 +105,10 @@ main:focus { outline: none; }
 .btn.queue-btn:hover { background: #dce6ff; }
 .btn.danger-text { color: #b12143; }
 .btn.danger-text:hover { background: #fff0f4; }
+.btn.danger-outline { border-color: #f0c9d2; background: #fff8fa; color: #9d2546; }
+.btn.danger-outline:hover { border-color: #e2a4b3; background: #ffedf1; }
+.btn.danger { background: #a92548; color: white; }
+.btn.danger:hover { background: #881b36; }
 .icon-btn { display: inline-grid; place-items: center; flex: none; width: 35px; height: 35px; border-radius: 8px; padding: 0; }
 
 .card { background: white; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 2px 5px #22396b06; }
@@ -232,6 +236,8 @@ select { appearance: none; max-width: 100%; padding-right: 28px; background-imag
 .directory tbody tr:hover { background: #fcfdff; }
 .directory td small { display: block; margin-top: 3px; color: var(--muted); }
 .directory .btn { min-height: 33px; padding: 5px 10px; }
+.row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.absence-entry .row-actions { justify-content: flex-end; }
 .status, .subject-tag, .count-pill { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; font-size: .8125rem; font-weight: 700; border-radius: 7px; white-space: nowrap; }
 .status.pending { background: #fff3db; color: #835708; }
 .status.assigned { background: #e1f6eb; color: #176a52; }
@@ -429,8 +435,8 @@ dialog::backdrop { background: #1018308a; }
 
 /* The schedule offers a weekly board and a day-by-day view. */
 :root {
-  --canvas: #f3f6fb;
-  --ink: #142442;
+  --canvas: #f3f6fc;
+  --ink: #122342;
   --muted: #53647d;
   --line: #dfe7f2;
   --blue: #244ebf;
@@ -440,22 +446,48 @@ dialog::backdrop { background: #1018308a; }
 .sidebar { background: linear-gradient(158deg,#172744 0%,#101b31 79%); }
 .sidebar nav a.active { background: #2b4277; border-color: #b2c8ff42; }
 .topbar { background: #fff; }
+.today-short { display: none; }
+.schedule-access .sidebar { display: none; }
+.schedule-access .workspace { margin-left: 0; }
+.schedule-access main { max-width: 1450px; }
+.header-brand { display: inline-flex; align-items: center; gap: 9px; min-height: 44px; font-size: 1rem; }
+.header-brand > span { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: #233e8c; color: white; }
 .page-heading { align-items: flex-end; padding: 6px 0; }
 .schedule-heading {
-  gap: 18px;
-  padding: 23px 24px;
-  background: radial-gradient(ellipse at top right,#dfeaff 0%,transparent 60%), #fff;
-  border: 1px solid #dce7fb;
+  align-items: center; gap: 16px;
+  margin-bottom: 14px;
+  padding: 21px 23px;
+  background: radial-gradient(ellipse at 92% 0%,#325eaf 0%,transparent 65%), linear-gradient(113deg,#142a55,#193d78);
+  border: 1px solid #233f74;
   border-radius: 18px;
+  color: white;
+  box-shadow: 0 7px 19px #132b5e24;
 }
+.schedule-title { display: flex; align-items: center; gap: 13px; min-width: 0; }
+.schedule-title > div { min-width: 0; }
+.schedule-title-icon { flex: none; width: 52px; height: 52px; display: grid; place-items: center; border: 1px solid #ffffff39; border-radius: 14px; background: #ffffff1c; color: #e7f0ff; }
 .schedule-heading h1 { font-size: clamp(1.5rem, 2.55vw, 2.22rem); line-height: 1.3; }
-.schedule-heading p { color: #4c5d7a; }
-.schedule-heading .page-actions { flex: 0 0 auto; }
-.card { box-shadow: 0 3px 13px #22396b08; }
-.schedule-toolbar { padding: 14px 17px; }
+.schedule-heading p { margin-top: 4px; color: #d8e7ff; }
+.schedule-heading .page-actions { justify-content: flex-end; }
+.schedule-heading .assistant-btn { background: #f3eaff; border-color: #e4d6fd; color: #55338c; }
+.schedule-heading .btn.primary { background: #fff; border-color: white; color: #1c3f82; }
+.schedule-heading .btn.primary:hover { background: #e5efff; border-color: #e5efff; }
+.card { box-shadow: 0 4px 15px #22396b0b; }
+.live-banner { padding: 10px 16px; border-color: #d9e5f3; background: #fff; }
+.live-banner-head > div:first-child { gap: 7px 12px; }
+.live-banner .live-status { display: inline-flex; align-items: center; gap: 6px; border-radius: 16px; padding: 4px 9px; }
+.live-banner .live-connected::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #28836a; }
+.schedule-toolbar { padding: 15px 17px; gap: 12px 20px; align-items: end; flex-wrap: wrap; }
+.week-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.week-nav { display: grid; grid-template-columns: auto minmax(128px,1fr) auto; gap: 4px; align-items: center; padding: 3px; border: 1px solid #dbe5f3; border-radius: 12px; background: #f5f8fd; }
+.week-nav .icon-btn { background: white; }
+.week-nav strong { padding-inline: 5px; text-align: center; font-size: .9rem; font-variant-numeric: tabular-nums; }
+.schedule-toolbar .schedule-filters { display: grid; grid-template-columns: minmax(118px,.7fr) minmax(170px,1.3fr); gap: 8px; min-width: 0; }
+.schedule-filters .field > span { color: var(--muted); font-size: .75rem; }
+.schedule-filters select { width: 100%; }
 .schedule-layout-toolbar {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  padding: 9px 17px; border-top: 1px solid var(--line); background: #fbfcfe;
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px;
+  padding: 9px 17px; border-top: 1px solid var(--line); background: #f7f9fd;
 }
 .schedule-export-toolbar {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
@@ -463,9 +495,16 @@ dialog::backdrop { background: #1018308a; }
 }
 .schedule-export-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .schedule-export-actions .btn { min-height: 36px; }
-.schedule-caption { color: #4f6080; font-size: .875rem; }
 .layout-tabs { flex: none; }
-.layout-tabs button.active { color: #2047ae; }
+.layout-tabs button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.layout-tabs button.active { color: #21458b; background: white; }
+.schedule-layout-toolbar .schedule-export-actions .btn { border-color: #cedcf0; color: #23468d; }
+.schedule-note { align-items: start; gap: 8px; }
+.schedule-note svg { flex: none; margin-top: 2px; }
+.move-summary { border-color: var(--tone-line); border-left-width: 4px; background: var(--tone-bg); color: var(--tone-ink); }
+.move-summary small { color: inherit; }
+.move-summary span { font-size: .8125rem; }
+.move-fields { grid-template-columns: minmax(110px,.75fr) minmax(0,1.25fr); }
 .palette-disclosure summary {
   display: none; align-items: center; gap: 8px; min-height: 44px; padding: 8px 17px;
   color: #3854a3; font-weight: 700; font-size: .875rem; cursor: pointer; background: #f0f4ff;
@@ -481,11 +520,11 @@ dialog::backdrop { background: #1018308a; }
 .placement-notice strong, .placement-notice small { display: block; overflow-wrap: anywhere; }
 .day-picker {
   display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 6px;
-  padding: 11px 16px; border-top: 1px solid var(--line);
+  padding: 12px 16px 8px; border-top: 1px solid var(--line);
 }
 .day-tab {
   min-height: 52px; padding: 5px 1px; display: grid; place-content: center; justify-items: center; gap: 1px;
-  border: 1px solid #dde5f1; border-radius: 9px; color: #435574; background: #fff; line-height: 1.3;
+  border: 1px solid #dde5f1; border-top: 3px solid var(--day-fill); border-radius: 10px; color: #435574; background: #f8faff; line-height: 1.3;
 }
 .day-tab strong { font-size: .875rem; }
 .day-tab time { font-size: .75rem; color: #5d6b87; }
@@ -494,15 +533,19 @@ dialog::backdrop { background: #1018308a; }
 .day-tab[aria-pressed="true"] { border-color: #244ebf; color: #fff; background: #244ebf; box-shadow: 0 2px 7px #244ebf30; }
 .day-tab[aria-pressed="true"] time { color: #edf4ff; }
 .agenda { padding: 0 16px 12px; display: grid; }
+.agenda-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 5px 10px; flex-wrap: wrap; margin: 2px 0 4px; padding: 8px 2px; border-bottom: 1px solid var(--line); }
+.agenda-heading strong { font-size: .9rem; }
+.agenda-heading small { color: var(--muted); }
 .agenda-row { display: grid; grid-template-columns: minmax(78px, 106px) minmax(0,1fr); gap: 9px; padding-block: 5px; align-items: start; }
 .agenda-time { display: grid; align-content: center; gap: 1px; align-self: stretch; padding: 4px 0 4px 5px; color: #344867; }
 .agenda-time strong { font-size: .875rem; }
 .agenda-time small { font-size: .75rem; color: #536580; font-variant-numeric: tabular-nums; }
 .agenda-slot { min-width: 0; border-radius: 9px; }
-.agenda-slot .lesson { min-height: 57px; gap: 3px; padding-block: 7px; border-radius: 9px; }
-.agenda-slot .lesson strong { overflow-wrap: anywhere; white-space: normal; }
+.agenda-slot .lesson { min-height: 58px; gap: 2px; padding-block: 8px; padding-left: 10px; border-radius: 10px; }
+.agenda-slot .lesson :is(strong,.lesson-room,.course-info) { overflow-wrap: anywhere; white-space: normal; }
+.agenda-slot .lesson strong { font-size: .94rem; }
 .agenda-slot .add-slot { min-height: 48px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: .875rem; }
-.agenda-slot > .slot-empty { display: inline-flex; align-items: center; min-height: 40px; color: #63728c; font-size: .875rem; }
+.agenda-slot > .slot-empty { display: grid; place-items: center; min-height: 48px; border: 1px dashed #dce4f3; border-radius: 9px; background: #f8faff; color: #63728c; font-size: .875rem; }
 .agenda-break {
   display: flex; align-items: center; gap: 7px; min-height: 36px; margin: 4px 0;
   padding: 6px 10px; border-radius: 8px; background: #f1f5fb; color: #526581; font-size: .8125rem;
@@ -510,6 +553,7 @@ dialog::backdrop { background: #1018308a; }
 .agenda-break time { margin-left: auto; }
 #mobile-nav, #menu-backdrop { display: none; }
 #mobile-nav.nav-public { display: none; }
+dialog .dialog-footer .btn { min-height: 42px; }
 dialog .dialog-footer { position: sticky; bottom: 0; }
 dialog .dialog-header { position: sticky; z-index: 1; top: 0; }
 dialog textarea { resize: vertical; }
@@ -546,9 +590,8 @@ dialog textarea { resize: vertical; }
   .page-heading { align-items: flex-start; flex-wrap: wrap; margin-top: 0; }
   .schedule-heading { padding: 16px 17px; gap: 11px; }
   .schedule-heading .page-actions { flex: 1 1 auto; }
-  .schedule-toolbar { flex-direction: row; align-items: center; flex-wrap: wrap; padding: 10px 12px; }
-  .schedule-toolbar .schedule-filters { min-width: 0; flex-wrap: nowrap; }
-  .schedule-toolbar select { min-width: 0; }
+  .schedule-toolbar { flex-direction: row; align-items: end; padding: 12px; }
+  .schedule-toolbar .schedule-filters { grid-template-columns: minmax(112px,.7fr) minmax(150px,1.3fr); }
   .schedule-layout-toolbar { padding-inline: 12px; }
   .schedule-export-toolbar { padding-inline: 12px; }
   .palette-disclosure { border-top: 1px solid #dfe7f2; }
@@ -556,36 +599,71 @@ dialog textarea { resize: vertical; }
   .schedule-palette .palette-title { display: none; }
   .schedule-palette { grid-template-columns: minmax(0,1fr) minmax(0,1fr) minmax(90px,.75fr); }
   #toast.visible { bottom: calc(73px + env(safe-area-inset-bottom)); }
+  .schedule-access main { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+  .schedule-access #toast.visible { bottom: calc(14px + env(safe-area-inset-bottom)); }
 }
 
-@media (max-width: 580px) {
+@media (max-width: 600px) {
   main { padding-inline: 11px; }
-  .topbar { padding-inline: 11px; }
+  .topbar { padding-inline: max(11px,env(safe-area-inset-left)) max(11px,env(safe-area-inset-right)); }
+  .today time > span:first-child { display: none; }
+  .today-short { display: inline; }
   .schedule-heading, .agenda, .day-picker { padding-inline: 10px; }
-  .schedule-heading { padding-block: 13px; }
-  .schedule-heading h1 { font-size: clamp(1.3rem, 5.4vw, 1.7rem); }
+  .schedule-heading { padding: 13px 12px; }
+  .schedule-heading h1 { font-size: clamp(1.2rem, 4.9vw, 1.6rem); }
+  .schedule-title { gap: 9px; }
+  .schedule-title-icon { width: 39px; height: 39px; border-radius: 11px; }
+  .schedule-title-icon svg { width: 21px; height: 21px; }
+  .schedule-heading p { font-size: .82rem; }
   .page-actions { width: 100%; }
   .page-actions .btn { flex: 1 1 0; white-space: normal; }
-  .schedule-toolbar .schedule-filters { width: 100%; }
-  .schedule-filters select:last-child { flex: 1; }
-  .schedule-filters select:first-child { max-width: 42%; }
-  .schedule-caption { font-size: .75rem; }
+  .schedule-toolbar { display: grid; gap: 9px; }
+  .week-controls { justify-content: center; }
+  .week-nav { flex: 1 1 190px; }
+  .schedule-toolbar .schedule-filters { grid-template-columns: minmax(92px,.66fr) minmax(0,1.34fr); }
+  .schedule-layout-toolbar { gap: 7px; }
+  .layout-tabs { flex: 1 1 150px; }
+  .layout-tabs button { flex: 1; padding-inline: 6px; }
+  .layout-tabs button svg { display: none; }
+  .schedule-layout-toolbar .schedule-export-actions { flex: 1 1 auto; }
+  .schedule-layout-toolbar .schedule-export-actions .btn { flex: 1 1 48px; padding-inline: 7px; }
+  .live-banner { padding-inline: 11px; }
+  .live-banner-head h2 { font-size: .95rem; }
+  .schedule-access .live-banner-head h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .absence-period { display: grid; grid-template-columns: minmax(0, 1fr); }
-  .absence-entry .btn { flex-shrink: 0; }
+  .absence-entry { align-items: flex-start; flex-direction: column; gap: 7px; }
+  .absence-entry .row-actions { justify-content: flex-start; }
   .day-picker { gap: 4px; }
-  .day-tab strong { font-size: .8125rem; }
-  .agenda-row { grid-template-columns: 76px minmax(0,1fr); gap: 6px; }
-  .agenda-time { padding-left: 2px; }
+  .day-tab strong { font-size: clamp(.69rem, 3.15vw, .8125rem); }
+  .day-tab time { font-size: .69rem; }
+  .agenda-row { grid-template-columns: 71px minmax(0,1fr); gap: 6px; }
+  .agenda-time { padding-left: 2px; align-self: center; }
+  .agenda-time small { font-size: .67rem; white-space: nowrap; }
   .schedule-palette { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .palette-chip { grid-column: 1/-1; }
   .search-field { align-self: stretch; }
   .search-field input { width: 100%; }
+  .coverage-collection .collection-toolbar { align-items: stretch; flex-direction: column; }
+  .coverage-collection .tabs button { flex: 1; padding-inline: 5px; }
+  .coverage-collection .date-filter { flex-wrap: nowrap; }
+  .coverage-collection .date-filter input { flex: 1; min-width: 0; }
+  .coverage-collection .schedule-export-actions { flex: 1 1 100%; }
+  .coverage-collection .schedule-export-actions .btn { flex: 1 1 0; }
+  dialog {
+    margin: auto 0 0; inset: auto 0 0; width: 100%; max-width: none; max-height: min(94vh, 94dvh);
+    border-radius: 18px 18px 0 0;
+  }
+  dialog .dialog-footer { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+  dialog .move-fields { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 790px) {
   .directory { min-width: 0; display: block; }
   .directory thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .directory tbody { display: grid; gap: 9px; padding: 0 11px 12px; }
   .directory tbody tr {
     display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 7px 9px; padding: 11px;
-    border: 1px solid var(--line); border-radius: 10px;
+    border: 1px solid var(--line); border-radius: 12px; background: #fbfcff;
   }
   .directory tbody th, .directory tbody td {
     min-width: 0; padding: 0; display: block; border: 0; overflow-wrap: anywhere;
@@ -593,21 +671,28 @@ dialog textarea { resize: vertical; }
   .coverage-directory td:nth-child(2) { grid-column: 1/-1; grid-row: 2; }
   .coverage-directory td:nth-child(5) { grid-column: 2; grid-row: 1; justify-self: end; }
   .coverage-directory td:nth-child(6) { grid-column: 1/-1; }
-  .coverage-directory td:nth-child(6) .btn { width: 100%; }
+  .coverage-directory td:nth-child(6) .btn { flex: 1; }
   .directory td[data-label]::before { display: block; content: attr(data-label); color: var(--muted); font-size: .75rem; }
   .teacher-directory td:first-child { grid-column: 1/-1; }
   .teacher-directory td:nth-child(3) { align-self: center; justify-self: end; }
   .teacher-directory td:last-child { grid-column: 1/-1; }
   .teacher-directory td:last-child .btn { width: 100%; }
-  dialog {
-    margin: auto 0 0; inset: auto 0 0; width: 100%; max-width: none; max-height: min(94vh, 94dvh);
-    border-radius: 18px 18px 0 0;
-  }
-  dialog .dialog-footer { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
 }
 
 @media (max-width: 1100px) {
   .week-scroll-hint { display: block; }
+}
+
+@media (min-width: 760px) and (max-width: 1190px) {
+  .schedule-full { container: weekly-board / inline-size; }
+  .schedule-full .timetable { min-width: 735px; }
+  .schedule-full .week-day-col { width: 77px; }
+  .schedule-full .week-lunch-col { width: 40px; }
+  .schedule-full .timetable th small { font-size: .71rem; }
+}
+
+@container weekly-board (min-width: 735px) {
+  .week-scroll-hint { display: none; }
 }
 
 @media (pointer: coarse), (max-width: 940px) {
@@ -1781,12 +1866,13 @@ const coverageStatuses = [['all', 'ทั้งหมด'], ['pending', 'รอ�
 const weekdayColors = ['#fce7a6', '#f7cfe0', '#cbe6b7', '#fad6b9', '#c6deef'];
 const viewport = typeof matchMedia === 'function' ? matchMedia('(max-width: 940px)') : null;
 const compactViewport = () => viewport?.matches ?? innerWidth <= 940;
+const phoneViewport = typeof matchMedia === 'function' ? matchMedia('(max-width: 600px)') : null;
 let selectedDay = Math.min(dayIndex(today), 4);
-let chosenRange = 'week';
+let chosenRange;
 let paletteExpanded = false;
 let movingLessonId = '';
 
-const scheduleRange = () => chosenRange;
+const scheduleRange = () => chosenRange ?? ((phoneViewport?.matches ?? innerWidth <= 600) ? 'day' : 'week');
 const lunchTime = '12.00–13.00';
 
 function dayPicker(monday) {
@@ -1794,7 +1880,8 @@ function dayPicker(monday) {
     ${DAYS.map((day, index) => {
       const date = shiftDate(monday, index);
       return `<button type="button" class="day-tab${date === today ? ' day-today' : ''}" data-action="select-day" data-id="${index}"
-        aria-pressed="${selectedDay === index}" aria-label="${fullDate(date)}"><strong>${weekdayLabels[index]}</strong><time datetime="${date}">${shortDate(date)}</time></button>`;
+        style="--day-fill:${weekdayColors[index]}" aria-pressed="${selectedDay === index}" aria-label="${fullDate(date)}"${date === today ? ' aria-current="date"' : ''}>
+        <strong>${weekdayLabels[index]}</strong><time datetime="${date}">${shortDate(date)}</time></button>`;
     }).join('')}
   </div>`;
 }
@@ -1809,8 +1896,9 @@ function slotEntries(date, day, period, byTeacher) {
 function slotContent(date, day, period, {compact, byTeacher, daily = false, entries = slotEntries(date, day, period, byTeacher)}) {
   const {regular, covers} = entries;
   if (!regular.length && !covers.length) {
-    if (compact || publicViewer()) return '<span class="slot-empty" aria-label="คาบว่าง">—</span>';
-    if (guestEditing()) return '<span class="add-slot" aria-label="คาบว่าง">—</span>';
+    const emptyLabel = daily ? 'คาบว่าง' : '—';
+    if (compact || publicViewer()) return `<span class="slot-empty" aria-label="คาบว่าง">${emptyLabel}</span>`;
+    if (guestEditing()) return `<span class="add-slot" aria-label="คาบว่าง">${emptyLabel}</span>`;
     return `<button type="button" class="add-slot" data-action="choose-slot" data-day="${day}" data-period="${period}"
       aria-label="เลือกคาบ ${period} วัน${DAYS[day]}">${daily ? icon('plus', 17) + '<span>คาบว่าง</span>' : '<span aria-hidden="true">—</span>'}</button>`;
   }
@@ -1822,15 +1910,18 @@ function dailyAgenda(monday, compact = false) {
   const day = selectedDay;
   const date = shiftDate(monday, day);
   const byTeacher = !compact && scheduleView === 'teacher';
+  const slots = PERIODS.map((_, index) => slotEntries(date, day, index + 1, byTeacher));
+  const occupied = slots.filter(({regular, covers}) => regular.length || covers.length).length;
   return `${dayPicker(monday)}
     <div class="agenda" aria-label="ตารางวัน${DAYS[day]}">
-      ${PERIODS.map((_, index) => {
+      <div class="agenda-heading"><strong>${fullDate(date)}</strong><small>${occupied ? `${occupied} คาบตามตาราง` : 'ว่างทุกคาบ'}</small></div>
+      ${slots.map((entries, index) => {
         const period = index + 1;
         const lunch = index === 4 ? `<div class="agenda-break">${icon('clock', 15)} พักกลางวัน <time>${lunchTime}</time></div>` : '';
         return `${lunch}<div class="agenda-row">
           <div class="agenda-time"><strong>คาบ ${period}</strong><small>${displayPeriodTime(period)}</small></div>
           <div class="schedule-cell agenda-slot" ${compact || publicViewer() ? '' : `data-drop-slot data-day="${day}" data-period="${period}"`}>
-            ${slotContent(date, day, period, {compact, byTeacher, daily: true})}
+            ${slotContent(date, day, period, {compact, byTeacher, daily: true, entries})}
           </div>
         </div>`;
       }).join('')}
@@ -2155,8 +2246,11 @@ function render() {
   if (!teacherById(data, selectedTeacher)) selectedTeacher = data.teachers[0]?.id ?? '';
   if (!teacherById(data, paletteTeacher)) setPaletteTeacher(selectedTeacher);
 
-  const navigation = Object.entries(nav).filter(([id]) => !scheduleOnly() || id === 'schedule');
-  document.getElementById('mobile-nav').classList.toggle('nav-public', scheduleOnly());
+  const scheduleAccess = scheduleOnly();
+  document.body.classList.toggle('schedule-access', scheduleAccess);
+  if (scheduleAccess) isMenuOpen = false;
+  const navigation = Object.entries(nav).filter(([id]) => !scheduleAccess || id === 'schedule');
+  document.getElementById('mobile-nav').classList.toggle('nav-public', scheduleAccess);
   document.getElementById('mobile-nav').innerHTML = navigation.map(([id, [label, glyph]]) => `
     <a href="#${id}" ${page === id ? 'aria-current="page"' : ''}>
       <span class="mobile-nav-icon">${icon(glyph, 21)}${id === 'coverage' && pending.length ? `<i class="mobile-count">${pending.length}</i>` : ''}</span>
@@ -2184,18 +2278,21 @@ function render() {
       ${data.sample ? btn('reset-sample', 'เริ่มใช้ข้อมูลจริง', '', 'reset-btn') : ''}
     </div>`;
   header.innerHTML = `
+    ${scheduleAccess ? `<a href="#schedule" class="header-brand"><span>${icon('calendar', 21)}</span><strong>ตารางครู</strong></a>` : `
     <div class="breadcrumbs">${iconBtn('toggle-menu', 'menu', 'เปิดเมนู', `aria-expanded="${isMenuOpen}" aria-controls="sidebar"`)}
-      <span>ฝ่ายวิชาการ</span>${icon('right', 14)}<strong>${nav[page][0]}</strong></div>
+      <span>ฝ่ายวิชาการ</span>${icon('right', 14)}<strong>${nav[page][0]}</strong></div>`}
     <div class="topbar-end">${sitesRoutes ? (schoolData
       ? '<a class="btn download" href="/school.html" download="tarang-kru-korat-2569-2.html">ดาวน์โหลด HTML</a>'
       : '<a class="btn download" href="./index.html" download="tarang-kru.html">ดาวน์โหลด HTML</a>') : ''}
-    <div class="today">${icon('calendar', 17)}<time datetime="${today}">${fullDate(today)}</time></div></div>`;
+    <div class="today">${icon('calendar', 17)}<time datetime="${today}" aria-label="${fullDate(today)}"><span>${fullDate(today)}</span><span class="today-short">${shortDate(today)}</span></time></div></div>`;
   sidebar.classList.toggle('is-open', isMenuOpen);
   document.getElementById('menu-backdrop').hidden = !isMenuOpen;
   const pages = {dashboard, schedule, coverage, teachers};
   const scheduleScroll = root.querySelector('.schedule-full .week-board-scroll')?.scrollLeft;
   const liveActivityOpen = root.querySelector('.live-activity')?.open;
-  root.innerHTML = (liveMode ? liveBanner() : '') + (publicViewer() ? schedule() : firebaseMode && !liveSnapshot?.state ? '' : pages[page]());
+  const blocked = firebaseMode && !liveSnapshot?.state && !publicViewer();
+  const showingSchedule = publicViewer() || (page === 'schedule' && !blocked);
+  root.innerHTML = (liveMode && !showingSchedule ? liveBanner() : '') + (showingSchedule ? schedule() : blocked ? '' : pages[page]());
   const activity = root.querySelector('.live-activity');
   if (activity && liveActivityOpen) activity.open = true;
   const board = root.querySelector('.schedule-full .week-board-scroll');
@@ -2268,36 +2365,36 @@ function schedule() {
   const title = schoolData ? 'ตารางสอน' + esc(schoolData.schoolName) : 'ตารางสอน';
   const description = schoolData ? esc(schoolData.term) : 'จัดคาบเรียนประจำสัปดาห์ และดูการสอนแทนตามวันที่';
   const range = scheduleRange();
-  return pageHeading(title, description, scheduleOnly() ? '' : actions, 'schedule-heading') + `
+  return `<section class="page-heading schedule-heading">
+      <div class="schedule-title"><span class="schedule-title-icon">${icon('calendar', 27)}</span><div><h1>${title}</h1><p>${description}</p></div></div>
+      ${scheduleOnly() ? '' : actions}
+    </section>
+    ${liveMode ? liveBanner() : ''}
     <section class="card schedule-full${placementArmed ? ' placing-lesson' : ''}">
       <div class="schedule-toolbar">
-        <div class="week-nav">${iconBtn('previous-week', 'left', 'สัปดาห์ก่อนหน้า')}<strong>${weekLabel(week)}</strong>${iconBtn('next-week', 'right', 'สัปดาห์ถัดไป')}
+        <div class="week-controls"><div class="week-nav">${iconBtn('previous-week', 'left', 'สัปดาห์ก่อนหน้า')}<strong>${weekLabel(week)}</strong>${iconBtn('next-week', 'right', 'สัปดาห์ถัดไป')}</div>
           ${week !== currentWeek ? btn('current-week', 'สัปดาห์นี้', '', 'outline') : ''}</div>
         <div class="schedule-filters">
-          <select id="schedule-view" aria-label="มุมมองตาราง">${option('room', 'ตามชั้นเรียน', scheduleView)}${option('teacher', 'ตามครู', scheduleView)}</select>
+          <label class="field" for="schedule-view"><span>แสดงตาม</span><select id="schedule-view">${option('room', 'ชั้นเรียน', scheduleView)}${option('teacher', 'ครูผู้สอน', scheduleView)}</select></label>
           ${scheduleView === 'room'
-            ? `<select id="schedule-room" aria-label="เลือกชั้นเรียน">${rooms.length ? roomOptions() : option('', 'ยังไม่มีชั้นเรียน', '')}</select>`
-            : `<select id="schedule-teacher" aria-label="เลือกครู">${teacherOptions(selectedTeacher)}</select>`}
+            ? `<label class="field" for="schedule-room"><span>ชั้นเรียน</span><select id="schedule-room">${rooms.length ? roomOptions() : option('', 'ยังไม่มีชั้นเรียน', '')}</select></label>`
+            : `<label class="field" for="schedule-teacher"><span>ครูผู้สอน</span><select id="schedule-teacher">${teacherOptions(selectedTeacher)}</select></label>`}
         </div>
       </div>
       <div class="schedule-layout-toolbar">
         <div class="tabs layout-tabs" role="group" aria-label="รูปแบบการแสดงตาราง">
-          ${[['week', 'รายสัปดาห์'], ['day', 'รายวัน']].map(([id, label]) => `<button type="button" class="${range === id ? 'active' : ''}"
-            data-action="select-range" data-id="${id}" aria-pressed="${range === id}">${label}</button>`).join('')}
+          ${[['day', 'รายวัน', 'clock'], ['week', 'รายสัปดาห์', 'layout']].map(([id, label, glyph]) => `<button type="button" class="${range === id ? 'active' : ''}"
+            data-action="select-range" data-id="${id}" aria-pressed="${range === id}">${icon(glyph, 16)}${label}</button>`).join('')}
         </div>
-        ${publicViewer() ? '' : `<span class="schedule-caption">${guestEditing() ? 'ลากคาบไปยังช่องว่าง หรือแตะคาบเพื่อเปลี่ยนวันและคาบ' : range === 'day' ? 'แตะคาบเพื่อแก้ไขหรือย้าย' : 'เลือกคาบเพื่อแก้ไข หรือกดช่องว่างเพื่อเพิ่มคาบ'}</span>`}
-      </div>
-      <div class="schedule-export-toolbar">
-        <span>ดาวน์โหลดตารางทั้งสัปดาห์</span>
-        <div class="schedule-export-actions" role="group" aria-label="ดาวน์โหลดตารางสอน">
-          ${btn('export-png', 'รูป PNG', 'download', 'outline', exportingSchedule ? 'disabled' : '')}
-          ${btn('export-pdf', 'เอกสาร PDF', 'download', 'outline', exportingSchedule ? 'disabled' : '')}
+        <div class="schedule-export-actions" role="group" aria-label="ดาวน์โหลดตารางสอนทั้งสัปดาห์">
+          ${btn('export-png', 'PNG', 'download', 'outline', `aria-label="ดาวน์โหลดรูป PNG ทั้งสัปดาห์" ${exportingSchedule ? 'disabled' : ''}`)}
+          ${btn('export-pdf', 'PDF', 'download', 'outline', `aria-label="ดาวน์โหลดเอกสาร PDF ทั้งสัปดาห์" ${exportingSchedule ? 'disabled' : ''}`)}
         </div>
       </div>
       ${data.teachers.length && !scheduleOnly() ? schedulePalette() : ''}
       <div id="placement-notice" aria-live="polite">${placementNotice()}</div>
       ${range === 'day' ? dailyAgenda(week) : timetable(week, false)}
-      ${publicViewer() ? '' : `<div class="schedule-note">${icon('info', 16)} การแก้ไขคาบประจำจะมีผลกับตารางทุกสัปดาห์</div>`}
+      ${publicViewer() ? '' : `<div class="schedule-note">${icon('info', 16)} ${range === 'day' ? 'แตะคาบเพื่อเลือกวันและเวลาใหม่' : 'แตะคาบหรือลากไปช่องว่าง'} การย้ายมีผลกับตารางทุกสัปดาห์</div>`}
     </section>`;
 }
 
@@ -2533,6 +2630,7 @@ function lessonCourse(lesson, isCover) {
 
 function lessonTile(lesson, date, compact, byTeacher, isCover = false) {
   const request = isCover ? lesson : linkedRequest(data, lesson.id, date);
+  const absent = !isCover && !lesson.duty && teacherIsAbsent(data, lesson.teacherId, date);
   const action = isCover ? 'edit-request' : 'edit-lesson';
   const {detail, courseInfo} = lessonDetail({...lessonCourse(lesson, isCover), room: lesson.room}, byTeacher, request?.coverId || lesson.teacherId);
   const title = [lesson.subject, detail, courseInfo].filter(Boolean).join(' · ');
@@ -2546,7 +2644,8 @@ function lessonTile(lesson, date, compact, byTeacher, isCover = false) {
     ${!compact && byTeacher && courseInfo ? `<span class="course-info">${esc(courseInfo)}</span>` : ''}
     <strong>${esc(lesson.subject)}</strong>${movable ? `<span class="drag-grip" aria-hidden="true">${icon('grip', 17)}</span>` : ''}
     ${!compact && !byTeacher ? `<span>${esc(detail)}</span>${courseInfo ? `<span class="course-info">${esc(courseInfo)}</span>` : ''}` : ''}
-    ${request ? `<small class="lesson-state ${request.coverId ? '' : 'wait'}">${request.coverId ? 'สอนแทน' : 'รอจัดครู'}</small>` : ''}
+    ${request ? `<small class="lesson-state ${request.coverId ? '' : 'wait'}">${request.coverId ? 'สอนแทน' : 'รอจัดครู'}</small>`
+      : absent ? '<small class="lesson-state wait">ครูไม่อยู่</small>' : ''}
   </${tag}>`;
 }
 
@@ -2556,7 +2655,7 @@ const sameBlockFields = (item, original, fields) => fields.every((field) => (ite
 function originalBlock(date, {regular, covers}) {
   if (regular.length !== 1 || covers.length) return null;
   const [lesson] = regular;
-  if (linkedRequest(data, lesson.id, date)) return null;
+  if (linkedRequest(data, lesson.id, date) || teacherIsAbsent(data, lesson.teacherId, date)) return null;
   if (firebaseMode && lesson.blockStart && lesson.id === `${lesson.teacherId}-${lesson.day}-${lesson.period}`) return lesson;
   const original = sourceBlocks.get(lesson.id);
   return original && sameBlockFields(lesson, original, [...blockCourseFields, 'day', 'period']) ? original : null;
@@ -2720,7 +2819,7 @@ function coverage() {
   const exportOptions = rows.length || absences.length ? (exportingSchedule ? 'disabled' : '') : 'disabled data-no-export-rows';
   const actions = `<div class="page-actions">${btn('new-request', 'สร้างรายคาบ', '', 'outline')}${btn('new-absence', 'บันทึกครูไม่อยู่', 'plus')}</div>`;
   return pageHeading('จัดการสอนแทน', 'เลือกวันที่และครูที่ไม่อยู่ แล้วจัดครูสอนแทนตามคาบ', actions) + `
-    <section class="card collection">
+    <section class="card collection coverage-collection">
       <div class="collection-toolbar">
         <div class="tabs" aria-label="สถานะรายการ">${coverageStatuses.map(([id, label]) =>
           `<button type="button" class="${statusFilter === id ? 'active' : ''}" aria-pressed="${statusFilter === id}" data-action="filter-status" data-id="${id}">${label}</button>`).join('')}</div>
@@ -2737,13 +2836,15 @@ function coverage() {
         <h2>ครูที่ไม่อยู่</h2>
         ${absences.map(({teacherId, date}) => `<div class="absence-entry"><div>
           <strong>${esc(teacherLabel(data, teacherId))}</strong><time datetime="${date}">${fullDate(date)}</time></div>
-          ${btn('edit-absence', 'จัดคาบแทน', 'edit', 'outline', `${idAttr(teacherId)} data-date="${date}"`)}</div>`).join('')}
+          <div class="row-actions">${btn('edit-absence', 'จัดคาบแทน', 'edit', 'outline', `${idAttr(teacherId)} data-date="${date}"`)}
+            ${btn('delete-absence', 'ลบ', 'trash', 'danger-outline', `${idAttr(teacherId)} data-date="${date}" aria-label="ลบบันทึกครูที่ไม่อยู่ ${esc(teacherLabel(data, teacherId))}"`)}</div></div>`).join('')}
       </section>` : ''}
       ${rows.length ? `<div class="table-scroll"><table class="directory coverage-directory" aria-label="รายการสอนแทน"><thead><tr><th>วันที่ / เวลา</th><th>วิชา / ชั้นเรียน</th><th>ครูประจำคาบ</th><th>ครูสอนแทน</th><th>สถานะ</th><th>จัดการ</th></tr></thead>
         <tbody>${rows.map((request) => `<tr><td><strong>${shortDate(request.date)}</strong><small>คาบ ${request.period} · ${displayPeriodTime(request.period)}</small></td>
           <td><strong>${esc(request.subject)}</strong><small>${[lessonCourse(request, true).code, request.room, request.reason].filter(Boolean).map(esc).join(' · ')}</small></td>
           <td data-label="ครูประจำคาบ">${esc(teacherLabel(data, request.teacherId))}</td><td data-label="ครูสอนแทน">${esc(teacherLabel(data, request.coverId))}</td><td>${badge(request)}</td>
-          <td>${btn('edit-request', request.coverId ? 'แก้ไข' : 'จัดครู', request.coverId ? 'edit' : '', 'outline', idAttr(request.id))}</td></tr>`).join('')}</tbody></table></div>` :
+          <td><div class="row-actions">${btn('edit-request', request.coverId ? 'แก้ไข' : 'จัดครู', request.coverId ? 'edit' : '', 'outline', idAttr(request.id))}
+            ${btn('delete-request', 'ลบ', 'trash', 'danger-outline', `${idAttr(request.id)} aria-label="ลบรายการสอนแทน ${esc(request.subject)} คาบ ${request.period}"`)}</div></td></tr>`).join('')}</tbody></table></div>` :
           empty('inbox', 'ไม่พบรายการสอนแทน', 'เลือกสถานะหรือวันที่อื่น หรือสร้างรายการสอนแทนใหม่')}
     </section>`;
 }
@@ -2781,7 +2882,7 @@ function openEditor(title, content, submitLabel, extra = '') {
   dialog.innerHTML = `<form id="editor-form">
     <header class="dialog-header"><h2 id="dialog-title" tabindex="-1">${title}</h2>${iconBtn('close-dialog', 'close', 'ปิด')}</header>
     <div class="dialog-body">${content}<p id="editor-error" class="form-error" role="alert" hidden></p></div>
-    <footer class="dialog-footer">${extra}<div>${btn('close-dialog', 'ยกเลิก', '', 'outline')}<button type="submit" class="btn primary">${submitLabel}</button></div></footer>
+    <footer class="dialog-footer">${extra}<div>${btn('close-dialog', 'ยกเลิก', '', 'outline')}<button type="submit" class="btn ${editorState?.type === 'confirmation' ? 'danger' : 'primary'}">${submitLabel}</button></div></footer>
   </form>`;
   if (!dialog.open) dialog.showModal();
   const focus = compactViewport() ? '#dialog-title' : 'input:not([type=hidden]), select, textarea, button[type=submit]';
@@ -2794,16 +2895,27 @@ function editorError(message) {
   error.hidden = !message;
 }
 
+function guestPeriodOptions(lesson, day, selectedPeriod) {
+  return option('', 'เลือกคาบว่าง', selectedPeriod) + PERIODS.map((_, index) => {
+    const period = index + 1;
+    const original = day === lesson.day && period === lesson.period;
+    const unavailable = !original && lessonConflict(data, {...lesson, day, period}, today);
+    const suffix = original ? ' · คาบเดิม' : unavailable ? ' · ไม่ว่าง' : '';
+    return `<option value="${period}"${selected(period, selectedPeriod)}${unavailable ? ' disabled' : ''}>คาบ ${period} · ${displayPeriodTime(period)}${suffix}</option>`;
+  }).join('');
+}
+
 function editLesson(target, id, draft) {
   const lesson = lessonById(data, id);
   if (guestEditing()) {
     if (!lesson || lesson.duty) return;
     editorState = {type: 'lesson', id};
-    openEditor('ย้ายคาบสอน', `<div class="request-summary"><strong>${esc(lesson.subject)}</strong>
-      <small>${esc([lesson.room, lesson.code].filter(Boolean).join(' · '))}</small></div>
-      <div class="form-grid">${field('วัน', `<select name="day">${DAYS.map((name, index) => option(index, name, lesson.day)).join('')}</select>`)}
-      ${field('คาบ', `<select name="period">${PERIODS.map((_, index) => option(index + 1, 'คาบ ' + (index + 1), lesson.period)).join('')}</select>`)}
-      </div>`, 'บันทึกการย้าย');
+    openEditor('ย้ายคาบสอน', `<div class="request-summary move-summary tone-${subjectTone(lesson.subject)}"${subjectColor(lesson)}>
+      <strong>${esc(lesson.subject)}</strong><small>${esc([lesson.room, lesson.code].filter(Boolean).join(' · '))}</small>
+      <span>เดิมวัน${DAYS[lesson.day]} · คาบ ${lesson.period} · ${displayPeriodTime(lesson.period)}</span></div>
+      <div class="form-grid move-fields">${field('วันใหม่', `<select name="day">${DAYS.map((name, index) => option(index, 'วัน' + name, lesson.day)).join('')}</select>`)}
+      ${field('คาบและเวลา', `<select name="period" required>${guestPeriodOptions(lesson, lesson.day, lesson.period)}</select>`)}
+      </div><p class="form-hint">${icon('info', 16)} การย้ายมีผลกับตารางประจำทุกสัปดาห์</p>`, 'บันทึกการย้าย');
     return;
   }
   const day = lesson?.day ?? Number(target.dataset.day ?? (page === 'schedule' && scheduleRange() === 'day' ? selectedDay : Math.min(dayIndex(today), 4)));
@@ -3128,7 +3240,7 @@ function editTeacher(id) {
 
 function editAbsence(teacherId, onDate) {
   const date = onDate || listDate || todayInBangkok();
-  editorState = {type: 'absence', absenceDate: onDate, absenceTeacher: teacherId, originalCovers: new Map()};
+  editorState = {type: 'absence', originalCovers: new Map()};
   openEditor(onDate ? 'จัดคาบแทนสำหรับครูที่ไม่อยู่' : 'บันทึกครูไม่อยู่', `
     ${onDate ? `<div class="request-summary">
       <strong>${esc(teacherLabel(data, teacherId))}</strong><small>${fullDate(date)}</small>
@@ -3139,7 +3251,7 @@ function editAbsence(teacherId, onDate) {
         ${btn('absence-today', 'วันนี้', 'calendar', 'outline')}
       </div>`}
     <div id="absence-periods" class="absence-periods" aria-live="polite"></div>`, 'บันทึกและจัดครูแทน',
-    onDate ? btn('delete-absence', 'ยกเลิกการไม่อยู่', '', 'danger-text') : '');
+    onDate ? btn('delete-absence', 'ยกเลิกการไม่อยู่', '', 'danger-text', `${idAttr(teacherId)} data-date="${date}"`) : '');
   refreshAbsenceOptions();
 }
 
@@ -3203,13 +3315,23 @@ function submitAbsence(values) {
   save(next, 'บันทึกครูที่ไม่อยู่และรายการสอนแทนแล้ว', () => changeCoverageFilter('all', date));
 }
 
-function deleteAbsence() {
-  const {absenceTeacher: teacherId, absenceDate: date} = editorState;
-  confirmAction('ระบบจะคืนคาบที่สร้างจากการบันทึกครั้งนี้ให้ครูประจำคาบ และเก็บรายการที่สร้างรายคาบไว้', 'ยืนยันยกเลิกการไม่อยู่', () => {
+function deleteAbsence(teacherId, date) {
+  if (!teacherIsAbsent(data, teacherId, date)) return;
+  confirmAction(`ลบบันทึกการไม่อยู่ของ ${esc(teacherLabel(data, teacherId))} วันที่ ${fullDate(date)} และรายการสอนแทนที่สร้างจากบันทึกนี้`, 'ยืนยันยกเลิกการไม่อยู่', () => {
     const latest = loadData();
     const matches = (item) => item.teacherId === teacherId && item.date === date;
     save({...latest, absences: (latest.absences ?? []).filter((item) => !matches(item)),
       requests: latest.requests.filter((request) => !request.createdForAbsence || !matches(request))}, 'ยกเลิกการไม่อยู่แล้ว');
+  });
+}
+
+function deleteRequest(id) {
+  const request = data.requests.find((item) => item.id === id);
+  if (!request) return;
+  const absenceNote = teacherIsAbsent(data, request.teacherId, request.date) ? ' รายการครูที่ไม่อยู่ของวันนั้นยังมีผล' : '';
+  confirmAction(`ลบ ${esc(request.subject)} คาบ ${request.period} วันที่ ${fullDate(request.date)} ออกจากรายการสอนแทน${absenceNote}`, 'ลบรายการสอนแทน', () => {
+    const latest = loadData();
+    save({...latest, requests: latest.requests.filter((item) => item.id !== id)}, 'ลบรายการสอนแทนแล้ว');
   });
 }
 
@@ -3229,7 +3351,7 @@ function editRequest(id, fromLesson, onDate) {
     ${field('เหตุผล (ถ้ามี)', `<input name="reason" value="${esc(request?.reason)}" placeholder="เช่น ลาป่วย ติดประชุม หรือไปราชการ" maxlength="120">`)}
     ${field('ครูสอนแทน', '<select name="coverId"></select>')}
     <p class="form-hint" id="availability-hint"></p><div id="suggested-cover"></div>`, 'บันทึกรายการ',
-    request && !teacherIsAbsent(data, request.teacherId, date) ? btn('delete-request', 'ลบรายการ', 'trash', 'danger-text', idAttr(request.id)) : '');
+    request ? btn('delete-request', 'ลบรายการ', 'trash', 'danger-text', idAttr(request.id)) : '');
   refreshRequestOptions({lessonId: request?.lessonId ?? fromLesson, coverId: request?.coverId});
 }
 
@@ -3288,7 +3410,10 @@ function submitLesson(values, id) {
   if (guestEditing()) {
     if (!previous || previous.duty) return;
     const lesson = {...previous, day: Number(values.day), period: Number(values.period)};
-    if (lesson.day === previous.day && lesson.period === previous.period) return;
+    if (!Number.isInteger(lesson.day) || lesson.day < 0 || lesson.day >= DAYS.length || !PERIODS[lesson.period - 1]) {
+      return editorError('กรุณาเลือกวันและคาบปลายทาง');
+    }
+    if (lesson.day === previous.day && lesson.period === previous.period) return editorError('กรุณาเลือกวันหรือคาบใหม่');
     const conflict = lessonConflict(data, lesson, today);
     if (conflict) return editorError(conflict);
     saveLesson(lesson, 'บันทึกการย้ายคาบแล้ว');
@@ -3448,16 +3573,12 @@ const actions = {
     refreshAbsenceOptions();
     editorError('');
   },
-  'delete-absence': deleteAbsence,
+  'delete-absence': (target) => deleteAbsence(target.dataset.id, target.dataset.date),
   'edit-request': (target) => editRequest(target.dataset.id),
   'request-from-lesson': (target) => editRequest('', target.dataset.id, target.dataset.date),
   'delete-lesson': (target) => deleteLesson(target.dataset.id),
   'delete-teacher': (target) => deleteTeacher(target.dataset.id),
-  'delete-request': (target) => {
-    const id = target.dataset.id;
-    confirmAction('ระบบจะลบรายการและคืนคาบนี้ให้ครูประจำคาบในตารางสอน', 'ลบรายการสอนแทน', () =>
-      save({...data, requests: data.requests.filter((request) => request.id !== id)}, 'ลบรายการสอนแทนแล้ว'));
-  },
+  'delete-request': (target) => deleteRequest(target.dataset.id),
   'reset-sample': () => confirmAction('ระบบจะลบรายชื่อครู คาบสอน และรายการสอนแทนทั้งหมดในเบราว์เซอร์นี้ เพื่อให้เริ่มกรอกข้อมูลของโรงเรียนได้', 'เริ่มใช้ข้อมูลจริง', () =>
     save({teachers: [], lessons: [], requests: [], sample: false}, 'ล้างข้อมูลแล้ว เริ่มจากเพิ่มรายชื่อครูได้เลย')),
   'clear-date': () => changeCoverageFilter(statusFilter, ''),
@@ -3480,6 +3601,13 @@ document.addEventListener('click', (event) => {
 document.addEventListener('change', (event) => {
   const {target} = event;
   if (target.id === 'firebase-seed-file') return void importFirebaseSchedule();
+  if (guestEditing() && target.form?.id === 'editor-form' && editorState?.type === 'lesson' && target.name === 'day') {
+    const lesson = lessonById(data, editorState.id);
+    const day = Number(target.value);
+    target.form.elements.period.innerHTML = guestPeriodOptions(lesson, day, day === lesson.day ? lesson.period : '');
+    editorError('');
+    return;
+  }
   if (target.closest('#editor-form') && editorState?.type === 'absence' && ['date', 'teacherId'].includes(target.name)) {
     refreshAbsenceOptions();
     editorError('');
@@ -3566,6 +3694,9 @@ viewport?.addEventListener?.('change', () => {
   if (drag) finishDrag();
   if (!compactViewport()) isMenuOpen = false;
   if (page === 'schedule' || page === 'dashboard' || !isMenuOpen) render();
+});
+phoneViewport?.addEventListener?.('change', () => {
+  if (page === 'schedule' && !chosenRange) render();
 });
 readRoute();
 render();
