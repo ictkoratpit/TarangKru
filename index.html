@@ -225,6 +225,7 @@ main:focus { outline: none; }
 select, input, textarea { min-height: 38px; border: 1px solid #dbe2ee; border-radius: 8px; padding: 7px 10px; background-color: white; color: var(--ink); font-size: .875rem; }
 select { appearance: none; max-width: 100%; padding-right: 28px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%234e6080' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E"); background-position: right 8px center; background-size: 14px 14px; background-repeat: no-repeat; }
 .date-filter { font-size: .875rem; color: var(--muted); }
+.coverage-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .tabs { display: flex; gap: 4px; border-radius: 10px; background: #f1f4fa; padding: 4px; }
 .tabs button { min-height: 33px; padding: 5px 10px; border-radius: 7px; font-size: .875rem; font-weight: 650; color: #596a86; white-space: nowrap; }
 .tabs button:hover { color: var(--blue); }
@@ -482,7 +483,7 @@ dialog::backdrop { background: #1018308a; }
 .week-nav { display: grid; grid-template-columns: auto minmax(128px,1fr) auto; gap: 4px; align-items: center; padding: 3px; border: 1px solid #dbe5f3; border-radius: 12px; background: #f5f8fd; }
 .week-nav .icon-btn { background: white; }
 .week-nav strong { padding-inline: 5px; text-align: center; font-size: .9rem; font-variant-numeric: tabular-nums; }
-.schedule-toolbar .schedule-filters { display: grid; grid-template-columns: minmax(118px,.7fr) minmax(170px,1.3fr); gap: 8px; min-width: 0; }
+.schedule-toolbar .schedule-filters { display: grid; grid-template-columns: minmax(125px,.85fr) minmax(112px,.75fr) minmax(170px,1.4fr); gap: 8px; min-width: 0; }
 .schedule-filters .field > span { color: var(--muted); font-size: .75rem; }
 .schedule-filters select { width: 100%; }
 .schedule-layout-toolbar {
@@ -591,7 +592,7 @@ dialog textarea { resize: vertical; }
   .schedule-heading { padding: 16px 17px; gap: 11px; }
   .schedule-heading .page-actions { flex: 1 1 auto; }
   .schedule-toolbar { flex-direction: row; align-items: end; padding: 12px; }
-  .schedule-toolbar .schedule-filters { grid-template-columns: minmax(112px,.7fr) minmax(150px,1.3fr); }
+  .schedule-toolbar .schedule-filters { grid-template-columns: minmax(120px,.85fr) minmax(105px,.75fr) minmax(145px,1.4fr); }
   .schedule-layout-toolbar { padding-inline: 12px; }
   .schedule-export-toolbar { padding-inline: 12px; }
   .palette-disclosure { border-top: 1px solid #dfe7f2; }
@@ -621,6 +622,7 @@ dialog textarea { resize: vertical; }
   .week-controls { justify-content: center; }
   .week-nav { flex: 1 1 190px; }
   .schedule-toolbar .schedule-filters { grid-template-columns: minmax(92px,.66fr) minmax(0,1.34fr); }
+  .schedule-grade { grid-column: 1/-1; }
   .schedule-layout-toolbar { gap: 7px; }
   .layout-tabs { flex: 1 1 150px; }
   .layout-tabs button { flex: 1; padding-inline: 6px; }
@@ -645,8 +647,9 @@ dialog textarea { resize: vertical; }
   .search-field input { width: 100%; }
   .coverage-collection .collection-toolbar { align-items: stretch; flex-direction: column; }
   .coverage-collection .tabs button { flex: 1; padding-inline: 5px; }
+  .coverage-filters { align-items: stretch; flex-direction: column; }
   .coverage-collection .date-filter { flex-wrap: nowrap; }
-  .coverage-collection .date-filter input { flex: 1; min-width: 0; }
+  .coverage-collection .date-filter :is(input, select) { flex: 1; min-width: 0; }
   .coverage-collection .schedule-export-actions { flex: 1 1 100%; }
   .coverage-collection .schedule-export-actions .btn { flex: 1 1 0; }
   dialog {
@@ -757,6 +760,18 @@ const teacherById = (data, id) => data.teachers.find((teacher) => teacher.id ===
 const lessonById = (data, id) => data.lessons.find((lesson) => lesson.id === id);
 const uid = () => globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
 const splitRooms = (room = '') => room.split('+').map((name) => name.trim().replace(/\s+/g, '')).filter(Boolean);
+const gradeGroups = {all: 'ทั้งหมด', lower: 'ม.ต้น (ม.1–ม.3)', upper: 'ม.ปลาย (ม.4–ม.6)'};
+const normalizeGradeGroup = (choice) => Object.hasOwn(gradeGroups, choice) ? choice : 'all';
+const gradeRoom = {
+  lower: /^(?:ม\.?|มัธยมศึกษาปีที่)[123๑๒๓](?=$|[/.-])/,
+  upper: /^(?:ม\.?|มัธยมศึกษาปีที่)[456๔๕๖](?=$|[/.-])/,
+};
+
+function matchesGradeGroup(room, group) {
+  const groupPattern = gradeRoom[normalizeGradeGroup(group)];
+  return !groupPattern || splitRooms(room).some((name) => groupPattern.test(name));
+}
+
 const normalizeRoom = (value) => [...new Set(splitRooms(value))].join('+');
 const roomNames = (data) => [...new Set(data.lessons.flatMap((lesson) => splitRooms(lesson.room)))].sort((a, b) => a.localeCompare(b, 'th', {numeric: true}));
 const roomOverlap = (first, second) => splitRooms(first).some((room) => splitRooms(second).includes(room));
@@ -1386,8 +1401,10 @@ function validateLiveChanges(previous, next, today) {
   }
   const previousRequests = new Map(previous.requests.map((request) => [request.id, request]));
   for (const request of next.requests) {
+    const original = previousRequests.get(request.id);
+    if (!original && request.date >= today && !currentLessons.has(request.lessonId)) return 'คาบสอนนี้ถูกนำออกจากตารางล่าสุดแล้ว';
     const isAbsent = teacherIsAbsent(next, request.coverId, request.date);
-    if (sameLiveRecord(previousRequests.get(request.id), request) && !isAbsent) continue;
+    if (sameLiveRecord(original, request) && !isAbsent) continue;
     if (request.coverId && !availableTeachers(next, request).some((teacher) => teacher.id === request.coverId)) {
       return 'ครูสอนแทนที่เลือกไม่ว่างในคาบนี้';
     }
@@ -1966,6 +1983,8 @@ let page = 'dashboard';
 let week = currentWeek;
 let selectedRoom = roomNames(data)[0] ?? '';
 let scheduleView = schoolData ? 'teacher' : 'room';
+let scheduleGrade = 'all';
+let coverageGrade = 'all';
 let selectedTeacher = data.teachers[0]?.id ?? '';
 let statusFilter = 'all';
 let listDate = '';
@@ -2006,10 +2025,12 @@ function dayPicker(monday) {
   </div>`;
 }
 
-function slotEntries(date, day, period, byTeacher) {
+function slotEntries(date, day, period, byTeacher, grade = scheduleGrade) {
   const regular = data.lessons.filter((lesson) => lesson.day === day && lesson.period === period
+    && matchesGradeGroup(lesson.room, grade)
     && (byTeacher ? lesson.teacherId === selectedTeacher : splitRooms(lesson.room).includes(selectedRoom)));
-  const covers = byTeacher ? data.requests.filter((request) => request.date === date && request.period === period && request.coverId === selectedTeacher) : [];
+  const covers = byTeacher ? data.requests.filter((request) => request.date === date && request.period === period
+    && request.coverId === selectedTeacher && matchesGradeGroup(request.room, grade)) : [];
   return {regular, covers};
 }
 
@@ -2030,7 +2051,7 @@ function dailyAgenda(monday, compact = false) {
   const day = selectedDay;
   const date = shiftDate(monday, day);
   const byTeacher = !compact && scheduleView === 'teacher';
-  const slots = PERIODS.map((_, index) => slotEntries(date, day, index + 1, byTeacher));
+  const slots = PERIODS.map((_, index) => slotEntries(date, day, index + 1, byTeacher, compact ? 'all' : scheduleGrade));
   const occupied = slots.filter(({regular, covers}) => regular.length || covers.length).length;
   return `${dayPicker(monday)}
     <div class="agenda" aria-label="ตารางวัน${DAYS[day]}">
@@ -2061,9 +2082,9 @@ function loadData() {
   return liveMode && liveSnapshot?.state ? liveSnapshot.state : loadDeviceData();
 }
 
-function save(next, message, onSave) {
+function save(next, message, onSave, options) {
   if (publicViewer()) return;
-  if (liveMode) return void saveLive(next, message, onSave);
+  if (liveMode) return void saveLive(next, message, onSave, options);
   try {
     localStorage.setItem(key, JSON.stringify(next));
   } catch {
@@ -2157,7 +2178,7 @@ function preparePublicFirebaseEditor() {
   if (!publicFirebaseMode || openFirebaseMode || !firebaseClient || !firebaseUser || guestEditing() || !liveSnapshot || firebasePreparedFor === firebaseUser.uid) return;
   firebasePreparedFor = firebaseUser.uid;
   if (guestFirebaseMode ? !liveSnapshot.initialized : !liveSnapshot.revision) {
-    void saveLive(guestFirebaseMode ? data : schoolData, 'เปิดใช้ตารางกลางแล้ว', undefined, true);
+    void saveLive(guestFirebaseMode ? data : schoolData, 'เปิดใช้ตารางกลางแล้ว', undefined, {start: true});
   } else {
     firebaseClient.ensurePublic().catch(() => feedback('อัปเดตตารางสาธารณะไม่สำเร็จ กรุณาตรวจการเผยแพร่กฎ Firestore', true));
   }
@@ -2212,7 +2233,7 @@ async function importFirebaseSchedule() {
     if (file.size > 750_000) throw new Error('ไฟล์ตารางมีขนาดเกินขีดจำกัดของ Firebase');
     const state = JSON.parse(await file.text());
     if (!liveStateIsValid(state)) throw new Error('กรุณาเลือกไฟล์ข้อมูลตาราง JSON ที่ดาวน์โหลดจากเว็บตารางครู');
-    await saveLive(state, 'นำเข้าตารางส่วนกลางใน Firebase แล้ว', undefined, true);
+    await saveLive(state, 'นำเข้าตารางส่วนกลางใน Firebase แล้ว', undefined, {start: true});
   } catch (error) {
     feedback(error instanceof SyntaxError ? 'อ่านไฟล์ตาราง JSON ไม่สำเร็จ' : error.message, true);
   } finally {
@@ -2242,7 +2263,7 @@ async function pollLive() {
   setTimeout(pollLive, 1800);
 }
 
-async function saveLive(proposed, message, onSave, start = false) {
+async function saveLive(proposed, message, onSave, {start = false, rebase = true} = {}) {
   if (liveWriting) return;
   if (!liveSnapshot || (!liveSnapshot.revision && !start && !guestEditing() && !openFirebaseMode)) {
     const message = 'เปิดตารางร่วมกันให้พร้อมก่อนบันทึก';
@@ -2270,6 +2291,10 @@ async function saveLive(proposed, message, onSave, start = false) {
       const latest = await liveApi(0);
       if (firebaseMode && firebaseUser?.uid !== firebaseUid) return;
       applyLiveSnapshot(latest);
+      if (!rebase) {
+        if (dialog.open) dialog.close();
+        throw new Error('มีการแก้ตารางระหว่างยืนยันการล้าง กรุณาตรวจข้อมูลล่าสุดก่อนล้างอีกครั้ง');
+      }
       candidate = start ? null : mergeLiveSchedule(base, proposed, latest.state);
       if (!candidate) throw new Error('มีคนแก้รายการเดียวกันแล้ว ระบบแสดงข้อมูลล่าสุด กรุณาตรวจและลองอีกครั้ง');
       const conflict = validateLiveChanges(latest.state, candidate, todayInBangkok());
@@ -2363,8 +2388,11 @@ const pageButton = (target, text, mode = 'outline') => `<a href="#${target}" cla
 const selected = (first, second) => String(first) === String(second) ? ' selected' : '';
 const option = (value, label, current) => `<option value="${esc(value)}"${selected(value, current)}>${esc(label)}</option>`;
 const teacherOptions = (value) => option('', 'เลือกครูผู้สอน', value) + data.teachers.map((teacher) => option(teacher.id, teacher.name, value)).join('');
+const gradeOptions = (value) => Object.entries(gradeGroups).map(([key, label]) => option(key, label, value)).join('');
+const filteredRooms = () => roomNames(data).filter((room) => matchesGradeGroup(room, scheduleGrade));
+const currentTerm = () => data.term || schoolData?.term;
 const displayPeriodTime = (period) => periodTime(period, data.periods);
-const roomOptions = () => roomNames(data).map((room) => option(room, room, selectedRoom)).join('');
+const roomOptions = (rooms = roomNames(data)) => rooms.map((room) => option(room, room, selectedRoom)).join('');
 const idAttr = (id) => `data-id="${esc(id)}"`;
 const badge = (request) => `<span class="status ${request.coverId ? 'assigned' : 'pending'}"><i></i>${requestStatus(request)}</span>`;
 const avatar = (teacher) => `<span aria-hidden="true" class="initials tone-${subjectTone(teacher.department)}">${esc(teacher.name[0])}</span>`;
@@ -2380,7 +2408,7 @@ function feedback(message, isError = false) {
 
 function render() {
   const pending = data.requests.filter((request) => !request.coverId);
-  const rooms = roomNames(data);
+  const rooms = page === 'schedule' ? filteredRooms() : roomNames(data);
   if (!rooms.includes(selectedRoom)) selectedRoom = rooms[0] ?? '';
   if (!teacherById(data, selectedTeacher)) selectedTeacher = data.teachers[0]?.id ?? '';
   if (!teacherById(data, paletteTeacher)) setPaletteTeacher(selectedTeacher);
@@ -2499,11 +2527,12 @@ function queueItem(request) {
 }
 
 function schedule() {
-  const rooms = roomNames(data);
+  const rooms = filteredRooms();
   const actions = `<div class="page-actions">${liveAvailable && !liveMode ? '<a href="/school/live#schedule" class="btn outline">จัดตารางออนไลน์</a>' : ''}
+    ${data.lessons.length && !publicViewer() ? btn('clear-timetable', 'ล้างตารางสอน', 'trash', 'danger-outline') : ''}
     ${btn('open-planner', 'ผู้ช่วยจัดตาราง', 'sparkle', 'assistant-btn')}${btn('new-lesson', 'เพิ่มคาบสอน', 'plus')}</div>`;
   const title = schoolData ? 'ตารางสอน' + esc(schoolData.schoolName) : 'ตารางสอน';
-  const description = schoolData ? esc(schoolData.term) : 'จัดคาบเรียนประจำสัปดาห์ และดูการสอนแทนตามวันที่';
+  const description = currentTerm() ? esc(currentTerm()) : 'จัดคาบเรียนประจำสัปดาห์ และดูการสอนแทนตามวันที่';
   const range = scheduleRange();
   return `<section class="page-heading schedule-heading">
       <div class="schedule-title"><span class="schedule-title-icon">${icon('calendar', 27)}</span><div><h1>${title}</h1><p>${description}</p></div></div>
@@ -2515,9 +2544,10 @@ function schedule() {
         <div class="week-controls"><div class="week-nav">${iconBtn('previous-week', 'left', 'สัปดาห์ก่อนหน้า')}<strong>${weekLabel(week)}</strong>${iconBtn('next-week', 'right', 'สัปดาห์ถัดไป')}</div>
           ${week !== currentWeek ? btn('current-week', 'สัปดาห์นี้', '', 'outline') : ''}</div>
         <div class="schedule-filters">
+          <label class="field schedule-grade" for="schedule-grade"><span>ระดับชั้น</span><select id="schedule-grade">${gradeOptions(scheduleGrade)}</select></label>
           <label class="field" for="schedule-view"><span>แสดงตาม</span><select id="schedule-view">${option('room', 'ชั้นเรียน', scheduleView)}${option('teacher', 'ครูผู้สอน', scheduleView)}</select></label>
           ${scheduleView === 'room'
-            ? `<label class="field" for="schedule-room"><span>ชั้นเรียน</span><select id="schedule-room">${rooms.length ? roomOptions() : option('', 'ยังไม่มีชั้นเรียน', '')}</select></label>`
+            ? `<label class="field" for="schedule-room"><span>ชั้นเรียน</span><select id="schedule-room">${rooms.length ? roomOptions(rooms) : option('', 'ยังไม่มีชั้นเรียน', '')}</select></label>`
             : `<label class="field" for="schedule-teacher"><span>ครูผู้สอน</span><select id="schedule-teacher">${teacherOptions(selectedTeacher)}</select></label>`}
         </div>
       </div>
@@ -2533,6 +2563,7 @@ function schedule() {
       </div>
       ${data.teachers.length && !scheduleOnly() ? schedulePalette() : ''}
       <div id="placement-notice" aria-live="polite">${placementNotice()}</div>
+      ${!data.lessons.length && !scheduleOnly() ? '<p class="schedule-note">ตารางยังว่าง กดเพิ่มคาบสอนเพื่อเริ่มจัดตาราง</p>' : ''}
       ${range === 'day' ? dailyAgenda(week) : timetable(week, false)}
       ${publicViewer() ? '' : `<div class="schedule-note">${icon('info', 16)} ${range === 'day' ? 'แตะคาบเพื่อเลือกวันและเวลาใหม่' : 'แตะคาบหรือลากไปช่องว่าง'} การย้ายมีผลกับตารางทุกสัปดาห์</div>`}
     </section>`;
@@ -2822,7 +2853,7 @@ function weeklyRows(monday, byTeacher, merge) {
   const periods = PERIODS.map((_, index) => index + 1);
   return DAYS.map((name, day) => {
     const date = shiftDate(monday, day);
-    const slots = periods.map((period) => slotEntries(date, day, period, byTeacher));
+    const slots = periods.map((period) => slotEntries(date, day, period, byTeacher, merge ? scheduleGrade : 'all'));
     const blocks = merge && schoolData ? slots.map((entries) => originalBlock(date, entries)) : [];
     const cells = [];
     for (let period = 1; period <= periods.length; period++) {
@@ -2856,7 +2887,7 @@ function timetable(monday, compact) {
     return `<tr><th scope="row" class="week-day${currentDay}" style="--day-fill:${weekdayColors[day]}"${currentDay ? ' aria-current="date"' : ''}>
       <strong>${name}</strong><time datetime="${date}">${shortDate(date)}</time></th>${slots}</tr>`;
   }).join('');
-  const heading = schoolData && !compact ? `<div class="week-board-heading">${esc(schoolData.term)}${selection ? ` <strong>(${esc(selection)})</strong>` : ''}</div>` : '';
+  const heading = currentTerm() && !compact ? `<div class="week-board-heading">${esc(currentTerm())}${selection ? ` <strong>(${esc(selection)})</strong>` : ''}</div>` : '';
   const scrollHint = compact ? '' : '<p class="week-scroll-hint">เลื่อนตารางซ้าย–ขวาเพื่อดูคาบถัดไป</p>';
   return `${heading}${scrollHint}<div class="table-scroll week-board-scroll" role="region" aria-label="ตารางสอน ${esc(selection)}" tabindex="0">
     <table class="timetable ${compact ? 'compact' : ''}" aria-label="ตารางสอน ${esc(selection)}">
@@ -2872,7 +2903,7 @@ function exportSchedule(format) {
   const selection = byTeacher ? teacherLabel(data, selectedTeacher) : selectedRoom;
   const snapshot = {
     title: schoolData ? 'ตารางสอน' + schoolData.schoolName : 'ตารางสอน',
-    subtitle: [schoolData?.term, selection].filter(Boolean).join(' · '),
+    subtitle: [currentTerm(), selection, scheduleGrade !== 'all' && gradeGroups[scheduleGrade]].filter(Boolean).join(' · '),
     week: weekLabel(week),
     times: PERIODS.map((_, index) => displayPeriodTime(index + 1).replaceAll(':', '.')),
     lunchTime,
@@ -2922,10 +2953,17 @@ async function downloadExport(format, name, createFile) {
 }
 
 function coverageSelection() {
-  const rows = sortRequests(data.requests.filter((request) => (!listDate || request.date === listDate)
+  const requests = data.requests.filter((request) => matchesGradeGroup(request.room, coverageGrade));
+  const rows = sortRequests(requests.filter((request) => (!listDate || request.date === listDate)
     && (statusFilter === 'all' || (statusFilter === 'assigned' ? request.coverId : !request.coverId))));
-  const absences = (data.absences ?? []).filter((absence) => !listDate || absence.date === listDate)
+  let absences = (data.absences ?? []).filter((absence) => !listDate || absence.date === listDate)
     .sort((first, second) => second.date.localeCompare(first.date));
+  if (coverageGrade !== 'all') {
+    const covered = new Set(requests.map(({date, teacherId}) => `${date}/${teacherId}`));
+    const scheduled = new Set(data.lessons.filter((lesson) => !lesson.duty && matchesGradeGroup(lesson.room, coverageGrade))
+      .map(({day, teacherId}) => `${day}/${teacherId}`));
+    absences = absences.filter(({date, teacherId}) => covered.has(`${date}/${teacherId}`) || scheduled.has(`${dayIndex(date)}/${teacherId}`));
+  }
   return {rows, absences};
 }
 
@@ -2933,12 +2971,13 @@ function exportCoverage(format) {
   const {rows, absences} = coverageSelection();
   if (!rows.length && !absences.length) return;
   const snapshot = {
-    school: schoolData ? [schoolData.schoolName, schoolData.term].join(' · ') : 'ฝ่ายวิชาการ',
+    school: schoolData ? [schoolData.schoolName, currentTerm()].join(' · ') : 'ฝ่ายวิชาการ',
     scope: [
       listDate ? fullDate(listDate) : 'ทุกวันที่บันทึก',
       coverageStatuses.find(([status]) => status === statusFilter)?.[1] ?? 'ทั้งหมด',
+      coverageGrade !== 'all' && gradeGroups[coverageGrade],
       rows.length + ' คาบ',
-    ].join(' · '),
+    ].filter(Boolean).join(' · '),
     rows: rows.map((request) => ({
       date: listDate ? shortDate(request.date) : fullDate(request.date),
       period: `คาบ ${request.period} · ${displayPeriodTime(request.period)}`,
@@ -2963,7 +3002,10 @@ function coverage() {
       <div class="collection-toolbar">
         <div class="tabs" aria-label="สถานะรายการ">${coverageStatuses.map(([id, label]) =>
           `<button type="button" class="${statusFilter === id ? 'active' : ''}" aria-pressed="${statusFilter === id}" data-action="filter-status" data-id="${id}">${label}</button>`).join('')}</div>
-        <div class="date-filter"><label for="list-date">วันที่</label><input type="date" id="list-date" value="${esc(listDate)}">${listDate ? iconBtn('clear-date', 'close', 'ล้างตัวกรองวันที่') : ''}</div>
+        <div class="coverage-filters">
+          <label class="date-filter" for="coverage-grade">ระดับชั้น <select id="coverage-grade">${gradeOptions(coverageGrade)}</select></label>
+          <div class="date-filter"><label for="list-date">วันที่</label><input type="date" id="list-date" value="${esc(listDate)}">${listDate ? iconBtn('clear-date', 'close', 'ล้างตัวกรองวันที่') : ''}</div>
+        </div>
       </div>
       <div class="schedule-export-toolbar">
         <span>ดาวน์โหลดตารางสอนแทนตามตัวกรอง</span>
@@ -2985,7 +3027,7 @@ function coverage() {
           <td data-label="ครูประจำคาบ">${esc(teacherLabel(data, request.teacherId))}</td><td data-label="ครูสอนแทน">${esc(teacherLabel(data, request.coverId))}</td><td>${badge(request)}</td>
           <td><div class="row-actions">${btn('edit-request', request.coverId ? 'แก้ไข' : 'จัดครู', request.coverId ? 'edit' : '', 'outline', idAttr(request.id))}
             ${btn('delete-request', 'ลบ', 'trash', 'danger-outline', `${idAttr(request.id)} aria-label="ลบรายการสอนแทน ${esc(request.subject)} คาบ ${request.period}"`)}</div></td></tr>`).join('')}</tbody></table></div>` :
-          empty('inbox', 'ไม่พบรายการสอนแทน', 'เลือกสถานะหรือวันที่อื่น หรือสร้างรายการสอนแทนใหม่')}
+          empty('inbox', 'ไม่พบรายการสอนแทน', 'เลือกตัวกรองอื่น หรือสร้างรายการสอนแทนใหม่')}
     </section>`;
 }
 
@@ -3415,7 +3457,7 @@ function editTeacher(id) {
 
 function editAbsence(teacherId, onDate) {
   const date = onDate || listDate || todayInBangkok();
-  editorState = {type: 'absence', originalCovers: new Map()};
+  editorState = {type: 'absence', originalCovers: new Map(), draftCovers: new Map()};
   openEditor(onDate ? 'จัดคาบแทนสำหรับครูที่ไม่อยู่' : 'บันทึกครูไม่อยู่', `
     ${onDate ? `<div class="request-summary">
       <strong>${esc(teacherLabel(data, teacherId))}</strong><small>${fullDate(date)}</small>
@@ -3425,20 +3467,24 @@ function editAbsence(teacherId, onDate) {
         ${field('ครูที่ไม่อยู่', `<select name="teacherId" required>${teacherOptions(teacherId)}</select>`)}
         ${btn('absence-today', 'วันนี้', 'calendar', 'outline')}
       </div>`}
+    ${field('ระดับชั้นที่ต้องจัดสอนแทน', `<select name="grade">${gradeOptions(coverageGrade)}</select>`)}
     <div id="absence-periods" class="absence-periods" aria-live="polite"></div>`, 'บันทึกและจัดครูแทน',
     onDate ? btn('delete-absence', 'ยกเลิกการไม่อยู่', '', 'danger-text', `${idAttr(teacherId)} data-date="${date}"`) : '');
   refreshAbsenceOptions();
 }
 
-function lessonsForAbsence(records, teacherId, date) {
+function lessonsForAbsence(records, teacherId, date, grade) {
   const day = dayIndex(date);
-  return records.lessons.filter((lesson) => lesson.day === day && lesson.teacherId === teacherId && !lesson.duty)
+  return records.lessons.filter((lesson) => lesson.day === day && lesson.teacherId === teacherId && !lesson.duty && matchesGradeGroup(lesson.room, grade))
     .sort((first, second) => first.period - second.period);
 }
 
-function refreshAbsenceOptions() {
-  const {date, teacherId} = dialog.querySelector('form').elements;
+function refreshAbsenceOptions(keepSelections = false) {
+  const {date, teacherId, grade} = dialog.querySelector('form').elements;
   const output = dialog.querySelector('#absence-periods');
+  if (keepSelections) {
+    for (const select of output.querySelectorAll('select')) editorState.draftCovers.set(select.name, select.value);
+  } else editorState.draftCovers.clear();
   editorState.originalCovers = new Map();
   const saveButton = dialog.querySelector('button[type="submit"]');
   saveButton.disabled = !date.value || !teacherId.value;
@@ -3448,17 +3494,18 @@ function refreshAbsenceOptions() {
   }
   const upcoming = withTeacherAbsence(data, teacherId.value, date.value);
   const reassigned = data.requests.filter((request) => request.date === date.value && request.coverId === teacherId.value);
-  const lessons = lessonsForAbsence(data, teacherId.value, date.value);
+  const lessons = lessonsForAbsence(data, teacherId.value, date.value, grade.value);
   output.innerHTML = `
     ${reassigned.length ? `<p class="absence-warning">${icon('info', 18)} เมื่อบันทึก ครูคนนี้จะถูกถอนจากงานสอนแทน ${reassigned.length} คาบ และคาบเหล่านั้นจะกลับไปรอจัดครู</p>` : ''}
-    ${lessons.length ? `<h3>คาบสอนวันที่ ${esc(shortDate(date.value))}</h3>` : '<p class="form-hint">วันนี้ครูคนนี้ไม่มีคาบสอนประจำ สามารถบันทึกว่าไม่อยู่ได้</p>'}
+    ${lessons.length ? `<h3>คาบสอนวันที่ ${esc(shortDate(date.value))}</h3>` : '<p class="form-hint">วันนี้ไม่มีคาบให้จัดแทนในระดับที่เลือก สามารถบันทึกว่าครูไม่อยู่ได้</p>'}
     ${lessons.map((lesson) => {
       const request = linkedRequest(upcoming, lesson.id, date.value) ?? lessonAsRequest(lesson, date.value);
       const available = availableTeachers(upcoming, request);
       const coverId = request.coverId || '';
       editorState.originalCovers.set(lesson.id, coverId);
-      const choices = option('', available.length ? 'รอจัดครู' : 'ไม่มีครูว่างในคาบนี้', coverId)
-        + available.map((teacher) => option(teacher.id, teacher.name, coverId)).join('');
+      const choice = editorState.draftCovers.get('cover-' + lesson.id) ?? coverId;
+      const choices = option('', available.length ? 'รอจัดครู' : 'ไม่มีครูว่างในคาบนี้', choice)
+        + available.map((teacher) => option(teacher.id, teacher.name, choice)).join('');
       return `<div class="absence-period"><div class="absence-period-meta">
         <strong>คาบ ${lesson.period} · ${esc(lesson.subject)}</strong>
         <small>${[displayPeriodTime(lesson.period), lesson.room, lesson.code].filter(Boolean).map(esc).join(' · ')}</small></div>
@@ -3468,10 +3515,11 @@ function refreshAbsenceOptions() {
 
 function submitAbsence(values) {
   const {date, teacherId} = values;
+  const grade = normalizeGradeGroup(values.grade);
   const latest = loadData();
   if (!date || !Number.isInteger(dayIndex(date)) || !teacherById(latest, teacherId)) return editorError('กรุณาเลือกวันที่และครูที่ไม่อยู่');
   const next = withTeacherAbsence(latest, teacherId, date);
-  const lessons = lessonsForAbsence(next, teacherId, date);
+  const lessons = lessonsForAbsence(next, teacherId, date, grade);
   const original = editorState.originalCovers;
   const changes = lessons.map((lesson) => {
     const existing = linkedRequest(next, lesson.id, date);
@@ -3487,7 +3535,7 @@ function submitAbsence(values) {
     }
     next.requests.push(request);
   }
-  save(next, 'บันทึกครูที่ไม่อยู่และรายการสอนแทนแล้ว', () => changeCoverageFilter('all', date));
+  save(next, 'บันทึกครูที่ไม่อยู่และรายการสอนแทนแล้ว', () => changeCoverageFilter('all', date, grade));
 }
 
 function deleteAbsence(teacherId, date) {
@@ -3521,6 +3569,7 @@ function editRequest(id, fromLesson, onDate) {
       <input type="hidden" name="date" value="${date}"><input type="hidden" name="lessonId" value="${esc(request.lessonId)}">`
     : `<div class="form-grid">
       ${field('วันที่สอนแทน', `<input type="date" name="date" value="${date}" required>`, 'span-two')}
+      ${field('ระดับชั้น', `<select name="grade">${gradeOptions(fromLesson ? scheduleGrade : coverageGrade)}</select>`, 'span-two')}
       ${field('คาบที่ต้องการครูสอนแทน', '<select name="lessonId" required></select>', 'span-two')}</div>`}
     <div id="request-choice"></div>
     ${openFirebaseMode ? '' : field('เหตุผล (ถ้ามี)', `<input name="reason" value="${esc(request?.reason)}" placeholder="เช่น ลาป่วย ติดประชุม หรือไปราชการ" maxlength="120">`)}
@@ -3540,10 +3589,11 @@ function refreshRequestOptions({lessonId, coverId} = {}) {
   const existing = data.requests.find((request) => request.id === editorState.id);
   if (fields.lessonId.tagName === 'SELECT') {
     const day = dayIndex(date);
-    const lessons = data.lessons.filter((lesson) => lesson.day === day && !lesson.duty && !linkedRequest(data, lesson.id, date))
+    const lessons = data.lessons.filter((lesson) => lesson.day === day && !lesson.duty
+      && matchesGradeGroup(lesson.room, fields.grade.value) && !linkedRequest(data, lesson.id, date))
       .sort((a, b) => a.period - b.period || a.room.localeCompare(b.room, 'th'));
     const current = lessonId ?? fields.lessonId.value;
-    const placeholder = lessons.length ? 'เลือกคาบเรียน' : day > 4 ? 'ไม่มีคาบประจำในวันหยุด' : 'ไม่มีคาบที่สร้างรายการได้ในวันนี้';
+    const placeholder = lessons.length ? 'เลือกคาบเรียน' : day > 4 ? 'ไม่มีคาบประจำในวันหยุด' : 'ไม่มีคาบที่สร้างรายการได้ในระดับที่เลือก';
     fields.lessonId.innerHTML = option('', placeholder, current || '') + lessons.map((lesson) =>
       option(lesson.id, `คาบ ${lesson.period} · ${lesson.room} · ${lesson.subject} · ${teacherLabel(data, lesson.teacherId)}`, current)).join('');
   }
@@ -3630,6 +3680,27 @@ function confirmAction(message, submitLabel, run) {
   openEditor(submitLabel, `<p class="confirmation-copy">${message}</p>`, submitLabel);
 }
 
+function clearTimetable() {
+  if (scheduleOnly() || publicViewer() || !data.lessons.length) return;
+  const date = todayInBangkok();
+  const lessonIds = new Set(data.lessons.map(({id}) => id));
+  const requests = data.requests.filter((request) => request.date < date || !lessonIds.has(request.lessonId));
+  const removedRequests = data.requests.length - requests.length;
+  editorState = {type: 'confirmation', run: (values) => {
+    const term = values.term?.trim();
+    const next = {...data, lessons: [], requests, ...(term ? {term} : {})};
+    save(next, 'ล้างตารางสอนแล้ว เริ่มเพิ่มคาบสำหรับเทอมใหม่ได้', () => {
+      scheduleGrade = 'all';
+      scheduleView = 'teacher';
+      render();
+    }, {rebase: false});
+  }};
+  openEditor('ล้างตารางสอน', `<p class="confirmation-copy">ล้างคาบประจำและกิจกรรม <strong>${data.lessons.length} คาบ</strong> ของทุกระดับชั้น${removedRequests ? ` พร้อมรายการสอนแทนตั้งแต่วันนี้ที่ผูกกับคาบเหล่านี้ <strong>${removedRequests} รายการ</strong>` : ''}</p>
+    <p class="form-hint">รายชื่อครู เวลาเรียน บันทึกครูไม่อยู่ และรายการสอนแทนย้อนหลังยังใช้ได้</p>
+    ${field('ชื่อภาคเรียนใหม่ (ถ้ามี)', '<input name="term" maxlength="120" placeholder="ภาคเรียนที่ … ปีการศึกษา …">')}`, 'ยืนยันล้างตาราง');
+  dialog.querySelector('.dialog-footer [data-action="close-dialog"]')?.focus({preventScroll: true});
+}
+
 function deleteLesson(id) {
   if (data.requests.some((request) => request.lessonId === id && request.date >= today)) {
     return editorError('คาบนี้มีรายการสอนแทน กรุณาจัดการรายการสอนแทนก่อนลบคาบเรียน');
@@ -3655,19 +3726,22 @@ function readRoute() {
     const params = new URLSearchParams(query);
     const status = params.get('status');
     statusFilter = ['pending', 'assigned'].includes(status) ? status : 'all';
+    coverageGrade = normalizeGradeGroup(params.get('grade'));
     const date = params.get('date') ?? '';
     listDate = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : '';
   }
 }
 
-function changeCoverageFilter(status, date) {
+function changeCoverageFilter(status, date, grade = coverageGrade) {
   const params = new URLSearchParams();
   if (status !== 'all') params.set('status', status);
   if (date) params.set('date', date);
+  if (grade !== 'all') params.set('grade', grade);
   const suffix = params.toString();
   history.replaceState(null, '', '#coverage' + (suffix ? '?' + suffix : ''));
   statusFilter = status;
   listDate = date;
+  coverageGrade = grade;
   render();
 }
 
@@ -3676,7 +3750,7 @@ const actions = {
     firebasePreparedFor = null;
     preparePublicFirebaseEditor();
   },
-  'start-live': () => void saveLive(loadDeviceData(), 'เปิดตารางออนไลน์ร่วมกันแล้ว', undefined, true),
+  'start-live': () => void saveLive(loadDeviceData(), 'เปิดตารางออนไลน์ร่วมกันแล้ว', undefined, {start: true}),
   'copy-live-link': async () => {
     const url = firebaseMode ? new URL('#schedule', location.href).href : location.origin + '/school/live#schedule';
     try {
@@ -3707,6 +3781,7 @@ const actions = {
   'previous-week': () => {week = shiftDate(week, -7); render();},
   'next-week': () => {week = shiftDate(week, 7); render();},
   'new-lesson': (target) => editLesson(target),
+  'clear-timetable': clearTimetable,
   'select-day': (target) => {
     selectedDay = Number(target.dataset.id);
     render();
@@ -3784,12 +3859,12 @@ document.addEventListener('change', (event) => {
     editorError('');
     return;
   }
-  if (target.closest('#editor-form') && editorState?.type === 'absence' && ['date', 'teacherId'].includes(target.name)) {
-    refreshAbsenceOptions();
+  if (target.closest('#editor-form') && editorState?.type === 'absence' && ['date', 'teacherId', 'grade'].includes(target.name)) {
+    refreshAbsenceOptions(target.name === 'grade');
     editorError('');
     return;
   }
-  if (target.closest('#editor-form') && editorState?.type === 'request' && ['date', 'lessonId'].includes(target.name)) {
+  if (target.closest('#editor-form') && editorState?.type === 'request' && ['date', 'lessonId', 'grade'].includes(target.name)) {
     refreshRequestOptions({coverId: ''});
     editorError('');
     return;
@@ -3808,8 +3883,14 @@ document.addEventListener('change', (event) => {
     return;
   }
   if (target.id === 'list-date') return changeCoverageFilter(statusFilter, target.value);
-  if (placementArmed && ['schedule-view', 'schedule-room', 'schedule-teacher'].includes(target.id)) setPlacement(false);
+  if (target.id === 'coverage-grade') {
+    changeCoverageFilter(statusFilter, listDate, normalizeGradeGroup(target.value));
+    document.getElementById(target.id)?.focus();
+    return;
+  }
+  if (placementArmed && ['schedule-view', 'schedule-room', 'schedule-teacher', 'schedule-grade'].includes(target.id)) setPlacement(false);
   if (target.id === 'dash-room' || target.id === 'schedule-room') selectedRoom = target.value;
+  else if (target.id === 'schedule-grade') scheduleGrade = normalizeGradeGroup(target.value);
   else if (target.id === 'schedule-view') {
     scheduleView = target.value;
     if (scheduleView === 'teacher') setPaletteTeacher(selectedTeacher);
@@ -3850,7 +3931,7 @@ dialog.addEventListener('submit', (event) => {
   event.preventDefault();
   const values = Object.fromEntries(new FormData(event.target));
   const {type, id, run} = editorState;
-  if (type === 'confirmation') return run();
+  if (type === 'confirmation') return run(values);
   if (type === 'staff-access') return void submitStaffAccess(event.target, values);
   const submit = {lesson: submitLesson, teacher: submitTeacher, request: submitRequest, absence: submitAbsence, planner: submitPlanner};
   submit[type](values, id);
