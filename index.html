@@ -318,6 +318,12 @@ dialog::backdrop { background: #142e268c; }
 .request-summary > div { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .request-summary small { color: var(--muted); }
 .confirmation-copy { color: var(--muted); }
+.term-choice { display: grid; gap: 7px; justify-items: stretch; }
+.term-choice > .btn { justify-self: start; }
+.term-suggestion { padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--primary-soft); color: var(--primary-dark); }
+.term-suggestion span { display: block; font-size: .875rem; }
+.term-suggestion strong { display: block; font-size: 1.05rem; }
+#term-override { min-width: 0; margin: 0; border: 0; padding: 0; }
 .term-clear-warning { padding: 10px 12px; border: 1px solid #f0c9d2; border-radius: 9px; background: #fff4f6; color: #81243e; }
 #toast { position: fixed; bottom: 18px; right: 18px; z-index: 6; max-width: calc(100vw - 36px); pointer-events: none; visibility: hidden; }
 #toast.visible { display: flex; align-items: center; gap: 8px; background: #173b34; color: white; padding: 11px 14px; border-radius: 10px; visibility: visible; box-shadow: 0 6px 20px #193c3135; font-size: .875rem; }
@@ -2127,6 +2133,7 @@ function loadData() {
 
 function save(next, message, onSave, options) {
   if (publicViewer()) return;
+  if (!next.term && !data.lessons.length && next.lessons.length) next = {...next, term: currentTerm()};
   if (liveMode) return void saveLive(next, message, onSave, options);
   try {
     localStorage.setItem(key, JSON.stringify(next));
@@ -2434,7 +2441,8 @@ const option = (value, label, current) => `<option value="${esc(value)}"${select
 const teacherOptions = (value) => option('', 'เลือกครูผู้สอน', value) + data.teachers.map((teacher) => option(teacher.id, teacher.name, value)).join('');
 const gradeOptions = (value) => Object.entries(gradeGroups).map(([key, label]) => option(key, label, value)).join('');
 const filteredRooms = () => roomNames(data).filter((room) => matchesGradeGroup(room, scheduleGrade));
-const currentTerm = () => data.term || schoolData?.term;
+const savedTerm = () => data.term || schoolData?.term;
+const currentTerm = () => savedTerm() || (data.lessons.length ? '' : formatAcademicTerm(calendarAcademicTerm()));
 const displayPeriodTime = (period) => periodTime(period, data.periods);
 const roomOptions = (rooms = roomNames(data)) => rooms.map((room) => option(room, room, selectedRoom)).join('');
 const idAttr = (id) => `data-id="${esc(id)}"`;
@@ -2580,7 +2588,7 @@ function schedule() {
   const actions = `<div class="page-actions">${btn('new-lesson', 'เพิ่มคาบสอน', 'plus')}
     ${btn('open-planner', 'ผู้ช่วยจัดตาราง', 'sparkle', 'assistant-btn')}
     ${liveAvailable && !liveMode ? '<a href="/school/live#schedule" class="btn outline">จัดตารางออนไลน์</a>' : ''}
-    ${data.lessons.length && !publicViewer() ? btn('clear-timetable', 'ล้างตารางสอน', 'trash', 'danger-outline') : ''}</div>`;
+    ${!publicViewer() ? btn('start-term', 'เริ่มเทอมใหม่', 'calendar', 'outline') : ''}</div>`;
   const title = schoolData ? 'ตารางสอน' + esc(schoolData.schoolName) : 'ตารางสอน';
   const term = currentTerm();
   const termLabel = term ? esc(term) : 'ตั้งค่าภาคเรียนและปีการศึกษา';
@@ -3148,10 +3156,11 @@ function field(label, input, classes = '') {
 }
 
 function openEditor(title, content, submitLabel, extra = '') {
+  const destructive = editorState?.type === 'confirmation' && editorState.destructive !== false;
   dialog.innerHTML = `<form id="editor-form">
     <header class="dialog-header"><h2 id="dialog-title" tabindex="-1">${title}</h2>${iconBtn('close-dialog', 'close', 'ปิด')}</header>
     <div class="dialog-body">${content}<p id="editor-error" class="form-error" role="alert" hidden></p></div>
-    <footer class="dialog-footer">${extra}<div>${btn('close-dialog', 'ยกเลิก', '', 'outline')}<button type="submit" class="btn ${editorState?.type === 'confirmation' ? 'danger' : 'primary'}">${submitLabel}</button></div></footer>
+    <footer class="dialog-footer">${extra}<div>${btn('close-dialog', 'ยกเลิก', '', 'outline')}<button type="submit" class="btn ${destructive ? 'danger' : 'primary'}">${submitLabel}</button></div></footer>
   </form>`;
   if (!dialog.open) dialog.showModal();
   const focus = compactViewport() ? '#dialog-title' : 'input:not([type=hidden]), select, textarea, button[type=submit]';
@@ -3767,50 +3776,78 @@ function confirmAction(message, submitLabel, run) {
   openEditor(submitLabel, `<p class="confirmation-copy">${message}</p>`, submitLabel);
 }
 
-function termFields(nextTerm = false) {
-  const stored = /ภาคเรียนที่\s*([12])\s*ปีการศึกษา\s*(\d{4})/.exec(currentTerm() ?? '');
-  const [year, month] = todayInBangkok().split('-').map(Number);
-  const calendarSemester = month >= 5 && month <= 10 ? 1 : 2;
-  let semester = stored ? Number(stored[1]) : calendarSemester;
-  let academicYear = stored ? Number(stored[2]) : year + 543 - (month < 5 ? 1 : 0);
-  if (nextTerm && stored) {
-    academicYear += semester === 2 ? 1 : 0;
-    semester = semester === 1 ? 2 : 1;
-  }
+function calendarAcademicTerm(date = todayInBangkok()) {
+  const [year, month] = date.split('-').map(Number);
+  return {semester: month >= 5 && month <= 10 ? 1 : 2, academicYear: year + 543 - (month < 5 ? 1 : 0)};
+}
+
+function parseAcademicTerm(label) {
+  const match = /ภาคเรียนที่\s*([12])\s*ปีการศึกษา\s*(\d{4})/.exec(label ?? '')
+    ?? /^\s*([12])\s*\/\s*(\d{4})\s*$/.exec(label ?? '');
+  return match ? {semester: Number(match[1]), academicYear: Number(match[2])} : null;
+}
+
+function nextAcademicTerm() {
+  const previous = parseAcademicTerm(savedTerm());
+  if (!previous) return calendarAcademicTerm();
+  return previous.semester === 1
+    ? {semester: 2, academicYear: previous.academicYear}
+    : {semester: 1, academicYear: previous.academicYear + 1};
+}
+
+function termFields({semester, academicYear}) {
   return `<div class="form-grid">
     ${field('ภาคเรียน', `<select name="semester" required>${[1, 2].map((value) => option(value, 'ภาคเรียนที่ ' + value, semester)).join('')}</select>`)}
     ${field('ปีการศึกษา (พ.ศ.)', `<input name="academicYear" type="number" inputmode="numeric" min="2400" max="2799" step="1" value="${academicYear}" required>`)}
   </div>`;
 }
 
-function termFromForm({semester, academicYear}) {
+function formatAcademicTerm({semester, academicYear}) {
   return `ภาคเรียนที่ ${semester} ปีการศึกษา ${Number(academicYear)}`;
 }
 
 function editTerm() {
   if (scheduleOnly() || publicViewer()) return;
   editorState = {type: 'term'};
-  openEditor('ตั้งค่าภาคเรียนและปีการศึกษา', `${termFields()}
+  openEditor('ตั้งค่าภาคเรียนและปีการศึกษา', `${termFields(parseAcademicTerm(savedTerm()) ?? calendarAcademicTerm())}
     <p class="form-hint">หัวตารางและไฟล์ดาวน์โหลดจะใช้ภาคเรียนและปีการศึกษาที่เลือก</p>`, 'บันทึกภาคเรียน');
 }
 
-function clearTimetable() {
-  if (scheduleOnly() || publicViewer() || !data.lessons.length) return;
+function toggleTermOverride(button) {
+  const fields = dialog.querySelector('#term-override');
+  const expanded = fields.hidden;
+  fields.hidden = fields.disabled = !expanded;
+  dialog.querySelector('.term-suggestion').hidden = expanded;
+  button.setAttribute('aria-expanded', String(expanded));
+  button.textContent = expanded ? 'ใช้ภาคเรียนที่ระบบคำนวณ' : 'เลือกภาคเรียนหรือปีอื่น';
+  if (expanded) fields.querySelector('select').focus();
+}
+
+function startTerm() {
+  if (scheduleOnly() || publicViewer()) return;
   const date = todayInBangkok();
+  const suggested = nextAcademicTerm();
+  const lessonCount = data.lessons.length;
   const lessonIds = new Set(data.lessons.map(({id}) => id));
   const requests = data.requests.filter((request) => request.date < date || !lessonIds.has(request.lessonId));
   const removedRequests = data.requests.length - requests.length;
-  editorState = {type: 'confirmation', run: (values) => {
-    const next = {...data, lessons: [], requests, term: termFromForm(values)};
+  editorState = {type: 'confirmation', destructive: lessonCount > 0, run: (values) => {
+    const next = {...data, lessons: [], requests, term: formatAcademicTerm(values.semester ? values : suggested)};
     save(next, 'เริ่มตารางสำหรับ' + next.term + 'แล้ว', () => {
       scheduleGrade = 'all';
       scheduleView = 'teacher';
       render();
     }, {rebase: false});
   }};
-  openEditor('ล้างตารางสอนเพื่อเริ่มเทอมใหม่', `${termFields(true)}
-    <p class="confirmation-copy term-clear-warning">ล้างคาบประจำและกิจกรรม <strong>${data.lessons.length} คาบ</strong> ของทุกระดับชั้น${removedRequests ? ` พร้อมรายการสอนแทนตั้งแต่วันนี้ที่ผูกกับคาบเหล่านี้ <strong>${removedRequests} รายการ</strong>` : ''}</p>
-    <p class="form-hint">รายชื่อครู เวลาเรียน บันทึกครูไม่อยู่ และรายการสอนแทนย้อนหลังยังใช้ได้</p>`, 'ล้างและเริ่มตารางใหม่');
+  openEditor('เริ่มเทอมใหม่', `
+    <div class="term-choice">
+      <div class="term-suggestion"><span>ภาคเรียนที่ระบบคำนวณ</span><strong>${formatAcademicTerm(suggested)}</strong></div>
+      <fieldset id="term-override" hidden disabled aria-label="เลือกภาคเรียนและปีการศึกษา">${termFields(suggested)}</fieldset>
+      ${btn('toggle-term-override', 'เลือกภาคเรียนหรือปีอื่น', '', 'text-btn', 'aria-expanded="false" aria-controls="term-override"')}
+    </div>
+    ${lessonCount ? `<p class="confirmation-copy term-clear-warning">การเริ่มเทอมใหม่จะล้างคาบประจำและกิจกรรม <strong>${lessonCount} คาบ</strong>${removedRequests ? ` พร้อมรายการสอนแทนตั้งแต่วันนี้ที่ผูกกับคาบเหล่านี้ <strong>${removedRequests} รายการ</strong>` : ''}</p>
+    <p class="form-hint">รายชื่อครู เวลาเรียน บันทึกครูไม่อยู่ และรายการสอนแทนย้อนหลังยังใช้ได้</p>` : ''}`,
+    lessonCount ? 'ล้างคาบและเริ่มเทอมใหม่' : 'เริ่มจัดตาราง');
   dialog.querySelector('.dialog-footer [data-action="close-dialog"]')?.focus({preventScroll: true});
 }
 
@@ -3895,7 +3932,8 @@ const actions = {
   'next-week': () => {week = shiftDate(week, 7); render();},
   'new-lesson': (target) => editLesson(target),
   'edit-term': editTerm,
-  'clear-timetable': clearTimetable,
+  'start-term': startTerm,
+  'toggle-term-override': toggleTermOverride,
   'select-day': (target) => {
     selectedDay = Number(target.dataset.id);
     render();
@@ -4046,7 +4084,7 @@ dialog.addEventListener('submit', (event) => {
   const values = Object.fromEntries(new FormData(event.target));
   const {type, id, run} = editorState;
   if (type === 'confirmation') return run(values);
-  if (type === 'term') return save({...data, term: termFromForm(values)}, 'บันทึกภาคเรียนและปีการศึกษาแล้ว');
+  if (type === 'term') return save({...data, term: formatAcademicTerm(values)}, 'บันทึกภาคเรียนและปีการศึกษาแล้ว');
   if (type === 'staff-access') return void submitStaffAccess(event.target, values);
   const submit = {lesson: submitLesson, teacher: submitTeacher, request: submitRequest, absence: submitAbsence, planner: submitPlanner};
   submit[type](values, id);
