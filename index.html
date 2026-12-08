@@ -238,7 +238,26 @@ select { appearance: none; max-width: 100%; padding-right: 28px; background-imag
 .directory td small { display: block; margin-top: 3px; color: var(--muted); }
 .directory .btn { min-height: 33px; padding: 5px 10px; }
 .row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
-.absence-entry .row-actions { justify-content: flex-end; }
+.coverage-groups { display: grid; gap: 9px; padding: 12px 16px 16px; border-top: 1px solid var(--line); background: #fbfcff; }
+.coverage-group { overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.coverage-group-summary {
+  display: grid; grid-template-columns: auto minmax(0,1fr) auto auto; align-items: center; gap: 10px;
+  min-height: 62px; padding: 10px 13px; background: #f6f9ff; cursor: pointer; list-style: none;
+}
+.coverage-group-summary::-webkit-details-marker { display: none; }
+.coverage-group-summary:hover, .coverage-group[open] > summary { background: #edf4ff; }
+.coverage-group-summary:focus-visible { outline-offset: -3px; }
+.coverage-group-icon, .coverage-group-chevron { display: grid; place-items: center; color: #3058a2; }
+.coverage-group-icon { width: 37px; height: 37px; border-radius: 10px; background: #e4eeff; }
+.coverage-group-chevron { width: 27px; height: 27px; }
+.coverage-group[open] .coverage-group-chevron { transform: rotate(180deg); }
+.coverage-group-heading { display: grid; gap: 3px; overflow-wrap: anywhere; }
+.coverage-group-heading small, .coverage-group-empty { color: var(--muted); font-size: .875rem; }
+.coverage-group-counts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 5px; }
+.coverage-count { padding-inline: 5px; color: #405779; font-size: .875rem; font-weight: 650; white-space: nowrap; }
+.coverage-group-tools { justify-content: flex-end; padding: 9px 13px; border-top: 1px solid var(--line); }
+.coverage-group-empty { margin: 0; padding: 12px 14px; border-top: 1px solid var(--line); }
+.coverage-directory td, .coverage-directory th { overflow-wrap: anywhere; }
 .status, .subject-tag, .count-pill { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; font-size: .8125rem; font-weight: 700; border-radius: 7px; white-space: nowrap; }
 .status.pending { background: #fff3db; color: #835708; }
 .status.assigned { background: #e1f6eb; color: #176a52; }
@@ -268,11 +287,10 @@ dialog::backdrop { background: #1018308a; }
 .form-hint { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; color: #52627e; font-size: .875rem; }
 .form-hint:empty, #request-choice:empty { display: none; }
 .form-hint a { color: var(--blue); text-decoration: underline; }
-.absence-list { padding: 12px 16px; display: grid; gap: 8px; border-block: 1px solid var(--line); background: #f6f9ff; }
-.absence-list h2, .absence-periods h3 { font-size: 1rem; }
-.absence-entry, .absence-period { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.absence-entry time, .absence-period-meta small { display: block; color: var(--muted); font-size: .875rem; }
-.absence-entry strong, .absence-period-meta strong { overflow-wrap: anywhere; }
+.absence-periods h3 { font-size: 1rem; }
+.absence-period { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.absence-period-meta small { display: block; color: var(--muted); font-size: .875rem; }
+.absence-period-meta strong { overflow-wrap: anywhere; }
 .absence-periods { display: grid; gap: 8px; }
 .absence-period { padding: 10px; border: 1px solid var(--line); border-radius: 9px; background: #f8faff; }
 .absence-period .field { flex: 0 1 47%; }
@@ -633,8 +651,6 @@ dialog textarea { resize: vertical; }
   .live-banner-head h2 { font-size: .95rem; }
   .schedule-access .live-banner-head h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .absence-period { display: grid; grid-template-columns: minmax(0, 1fr); }
-  .absence-entry { align-items: flex-start; flex-direction: column; gap: 7px; }
-  .absence-entry .row-actions { justify-content: flex-start; }
   .day-picker { gap: 4px; }
   .day-tab strong { font-size: clamp(.69rem, 3.15vw, .8125rem); }
   .day-tab time { font-size: .69rem; }
@@ -652,6 +668,11 @@ dialog textarea { resize: vertical; }
   .coverage-collection .date-filter :is(input, select) { flex: 1; min-width: 0; }
   .coverage-collection .schedule-export-actions { flex: 1 1 100%; }
   .coverage-collection .schedule-export-actions .btn { flex: 1 1 0; }
+  .coverage-groups { padding: 10px 9px 12px; }
+  .coverage-group-summary { grid-template-columns: auto minmax(0,1fr) auto; gap: 7px 9px; padding: 9px 10px; }
+  .coverage-group-counts { grid-row: 2; grid-column: 2 / -1; justify-content: flex-start; }
+  .coverage-group-chevron { grid-row: 1; grid-column: 3; }
+  .coverage-group-tools { justify-content: flex-start; }
   dialog {
     margin: auto 0 0; inset: auto 0 0; width: 100%; max-width: none; max-height: min(94vh, 94dvh);
     border-radius: 18px 18px 0 0;
@@ -672,9 +693,11 @@ dialog textarea { resize: vertical; }
     min-width: 0; padding: 0; display: block; border: 0; overflow-wrap: anywhere;
   }
   .coverage-directory td:nth-child(2) { grid-column: 1/-1; grid-row: 2; }
-  .coverage-directory td:nth-child(5) { grid-column: 2; grid-row: 1; justify-self: end; }
-  .coverage-directory td:nth-child(6) { grid-column: 1/-1; }
-  .coverage-directory td:nth-child(6) .btn { flex: 1; }
+  .coverage-directory td:nth-child(3) { grid-column: 1/-1; }
+  .coverage-directory td:nth-child(4) { grid-column: 2; grid-row: 1; justify-self: end; }
+  .coverage-directory td:nth-child(5) { grid-column: 1/-1; }
+  .coverage-directory td:nth-child(5) .btn { flex: 1; }
+  .coverage-directory tbody { padding-top: 9px; }
   .directory td[data-label]::before { display: block; content: attr(data-label); color: var(--muted); font-size: .75rem; }
   .teacher-directory td:first-child { grid-column: 1/-1; }
   .teacher-directory td:nth-child(3) { align-self: center; justify-self: end; }
@@ -970,27 +993,36 @@ const exportInk = '#213955';
 const exportGrid = '#a6bdd4';
 const exportWords = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('th', {granularity: 'word'}) : null;
 const exportGraphemes = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('th', {granularity: 'grapheme'}) : null;
+const exportFontSize = (size, weight) => `${weight} ${size}px ${exportFont}`;
 
 function exportSegments(text, segmenter, fallback) {
   return segmenter ? Array.from(segmenter.segment(text), ({segment}) => segment) : fallback(text);
 }
 
+function exportTextBounds(context, text) {
+  const metrics = context.measureText(text);
+  const left = Math.max(0, metrics.actualBoundingBoxLeft || 0);
+  const right = Math.max(metrics.width, metrics.actualBoundingBoxRight || 0);
+  return {left, width: left + right};
+}
+
 function wrapExportText(context, text, width) {
   const lines = [];
   let line = '';
+  const fits = (part) => exportTextBounds(context, part).width <= width;
   for (const word of exportSegments(text, exportWords, (value) => value.split(/(\s+)/))) {
-    if (context.measureText(line + word).width <= width) {
+    if (fits(line + word)) {
       line += word;
       continue;
     }
     if (line.trim()) lines.push(line.trim());
     line = '';
-    if (context.measureText(word).width <= width) {
+    if (fits(word)) {
       line = word.trimStart();
       continue;
     }
-    for (const grapheme of exportSegments(word, exportGraphemes, Array.from)) {
-      if (line && context.measureText(line + grapheme).width > width) {
+    for (const grapheme of exportSegments(word, exportGraphemes, (value) => value.match(/[เแโใไ]?[\s\S][\p{M}ำ]*/gu) ?? [])) {
+      if (line && !fits(line + grapheme)) {
         lines.push(line);
         line = '';
       }
@@ -1013,10 +1045,9 @@ function layoutExportLesson(context, lesson, width) {
   let height = 18;
   for (const [text, size, weight] of content) {
     if (!text) continue;
-    const font = weight + ' ' + size + 'px ' + exportFont;
-    context.font = font;
+    context.font = exportFontSize(size, weight);
     for (const part of wrapExportText(context, text, width - 22)) {
-      lines.push({text: part, font, height: size + 8});
+      lines.push({text: part, size, weight, height: size + 8});
       height += size + 8;
     }
   }
@@ -1032,10 +1063,17 @@ function exportRectangle(context, x, y, width, height, fill, stroke) {
   }
 }
 
-function exportLabel(context, text, x, y, width, size, weight, color = exportInk) {
+function exportLabel(context, text, x, y, width, size, weight, color = exportInk, centered = false) {
   context.fillStyle = color;
-  context.font = weight + ' ' + size + 'px ' + exportFont;
-  context.fillText(text, x, y, width);
+  context.font = exportFontSize(size, weight);
+  let bounds = exportTextBounds(context, text);
+  if (bounds.width > width) {
+    context.font = exportFontSize(Math.max(1, Math.floor(size * width / bounds.width)), weight);
+    bounds = exportTextBounds(context, text);
+  }
+  // Use an explicit left origin so Thai text aligns consistently on mobile canvas engines.
+  const left = x + bounds.left - (centered ? bounds.width / 2 : 0);
+  context.fillText(text, left, y);
 }
 
 function paintExportSchedule(canvas, snapshot) {
@@ -1043,6 +1081,11 @@ function paintExportSchedule(canvas, snapshot) {
   if (!context) throw new Error('Canvas unavailable');
   const gridWidth = exportDayWidth + snapshot.times.length * exportPeriodWidth + exportLunchWidth;
   const width = gridWidth + exportMargin * 2;
+  context.textAlign = 'left';
+  context.font = exportFontSize(24, 600);
+  const subtitleLines = wrapExportText(context, snapshot.subtitle || 'ตารางประจำสัปดาห์', gridWidth - 40);
+  const subtitleExtra = Math.max(0, subtitleLines.length - 1) * 29;
+  const headerHeight = exportHeaderHeight + subtitleExtra;
   const periodX = (period) => exportMargin + exportDayWidth + (period - 1) * exportPeriodWidth
     + (period > 4 ? exportLunchWidth : 0);
   const rows = snapshot.rows.map((row) => {
@@ -1054,37 +1097,39 @@ function paintExportSchedule(canvas, snapshot) {
     return {...row, cells, height: Math.max(124, ...cells.map((cell) => cell.height))};
   });
   const tableHeight = rows.reduce((sum, row) => sum + row.height, exportLabelHeight);
-  const height = exportMargin * 2 + exportHeaderHeight + tableHeight;
+  const height = exportMargin * 2 + headerHeight + tableHeight;
   const scale = Math.min(1.65, Math.sqrt(12000000 / (width * height)), 4096 / height, 4096 / width);
   canvas.width = Math.ceil(width * scale);
   canvas.height = Math.ceil(height * scale);
   context.scale(scale, scale);
-  context.textAlign = 'center';
+  context.textAlign = 'left';
   context.textBaseline = 'middle';
+  const centeredLabel = (text, x, y, maximum, size, weight, color) =>
+    exportLabel(context, text, x, y, maximum, size, weight, color, true);
 
   exportRectangle(context, 0, 0, canvas.width / scale, canvas.height / scale, '#ffffff');
   const center = width / 2;
   exportRectangle(context, exportMargin, exportMargin, gridWidth, 55, '#1e4a71');
-  exportLabel(context, snapshot.title, center, exportMargin + 28, gridWidth - 24, 31, 700, '#ffffff');
-  exportRectangle(context, exportMargin, exportMargin + 55, gridWidth, exportHeaderHeight - 55, '#2d628f');
-  exportLabel(context, snapshot.subtitle || 'ตารางประจำสัปดาห์', center, exportMargin + 76, gridWidth - 24, 24, 600, '#ffffff');
-  exportLabel(context, snapshot.week, center, exportMargin + 106, gridWidth - 24, 19, 400, '#f1f6fc');
+  centeredLabel(snapshot.title, center, exportMargin + 28, gridWidth - 24, 31, 700, '#ffffff');
+  exportRectangle(context, exportMargin, exportMargin + 55, gridWidth, headerHeight - 55, '#2d628f');
+  subtitleLines.forEach((line, index) => centeredLabel(line, center, exportMargin + 76 + 29 * index, gridWidth - 40, 24, 600, '#ffffff'));
+  centeredLabel(snapshot.week, center, exportMargin + 106 + subtitleExtra, gridWidth - 24, 19, 400, '#f1f6fc');
 
-  const headerY = exportMargin + exportHeaderHeight;
+  const headerY = exportMargin + headerHeight;
   const lunchX = periodX(5) - exportLunchWidth;
   exportRectangle(context, lunchX, headerY, exportLunchWidth, tableHeight, '#fff2cd', exportGrid);
   context.save();
   context.translate(lunchX + exportLunchWidth / 2, headerY + tableHeight / 2);
   context.rotate(-Math.PI / 2);
-  exportLabel(context, 'พักกลางวัน  ' + snapshot.lunchTime, 0, 0, tableHeight - 24, 21, 700, '#624719');
+  centeredLabel('พักกลางวัน  ' + snapshot.lunchTime, 0, 0, tableHeight - 24, 21, 700, '#624719');
   context.restore();
 
   function paintColumn(x, columnWidth, label, time) {
     const labelHeight = exportLabelHeight / 2;
     exportRectangle(context, x, headerY, columnWidth, labelHeight, '#d5e6f5', exportGrid);
-    exportLabel(context, label, x + columnWidth / 2, headerY + labelHeight / 2, columnWidth - 16, 22, 700);
+    centeredLabel(label, x + columnWidth / 2, headerY + labelHeight / 2, columnWidth - 16, 22, 700);
     exportRectangle(context, x, headerY + labelHeight, columnWidth, labelHeight, '#eaf2fa', exportGrid);
-    exportLabel(context, time, x + columnWidth / 2, headerY + labelHeight * 1.5, columnWidth - 12, 18, 600);
+    centeredLabel(time, x + columnWidth / 2, headerY + labelHeight * 1.5, columnWidth - 12, 18, 600);
   }
   paintColumn(exportMargin, exportDayWidth, 'วัน', 'เวลา');
   snapshot.times.forEach((time, index) => paintColumn(periodX(index + 1), exportPeriodWidth, 'คาบ ' + (index + 1), time));
@@ -1092,14 +1137,14 @@ function paintExportSchedule(canvas, snapshot) {
   let rowY = headerY + exportLabelHeight;
   for (const row of rows) {
     exportRectangle(context, exportMargin, rowY, exportDayWidth, row.height, row.color, exportGrid);
-    exportLabel(context, row.name, exportMargin + exportDayWidth / 2, rowY + row.height / 2 - 14, exportDayWidth - 12, 23, 700);
-    exportLabel(context, row.date, exportMargin + exportDayWidth / 2, rowY + row.height / 2 + 17, exportDayWidth - 12, 17, 600);
+    centeredLabel(row.name, exportMargin + exportDayWidth / 2, rowY + row.height / 2 - 14, exportDayWidth - 12, 23, 700);
+    centeredLabel(row.date, exportMargin + exportDayWidth / 2, rowY + row.height / 2 + 17, exportDayWidth - 12, 17, 600);
     for (const cell of row.cells) {
       const x = periodX(cell.period);
       const cellWidth = cell.span * exportPeriodWidth;
       exportRectangle(context, x, rowY, cellWidth, row.height, '#ffffff', exportGrid);
       if (!cell.cards.length) {
-        exportLabel(context, '—', x + cellWidth / 2, rowY + row.height / 2, cellWidth - 12, 21, 400, '#53647d');
+        centeredLabel('—', x + cellWidth / 2, rowY + row.height / 2, cellWidth - 12, 21, 400, '#53647d');
         continue;
       }
       let cardY = rowY + (row.height - cell.height) / 2 + exportCellGap;
@@ -1107,9 +1152,8 @@ function paintExportSchedule(canvas, snapshot) {
         exportRectangle(context, x + exportCellGap, cardY, cellWidth - exportCellGap * 2, card.height, card.colors.fill, card.colors.line);
         let textY = cardY + 9;
         for (const line of card.lines) {
-          context.fillStyle = card.colors.ink;
-          context.font = line.font;
-          context.fillText(line.text, x + cellWidth / 2, textY + line.height / 2, cellWidth - 22);
+          centeredLabel(line.text, x + cellWidth / 2, textY + line.height / 2,
+            cellWidth - exportCellGap * 2 - 22, line.size, line.weight, card.colors.ink);
           textY += line.height;
         }
         cardY += card.height + exportCellGap;
@@ -1204,10 +1248,9 @@ function coverReportCell(context, width, primary, secondary) {
   const lines = [];
   for (const [text, size, weight] of specs) {
     if (!text) continue;
-    const font = weight + ' ' + size + 'px ' + exportFont;
-    context.font = font;
+    context.font = exportFontSize(size, weight);
     for (const part of wrapExportText(context, text, width - 26)) {
-      lines.push({text: part, font, height: size + 7, color: weight === 600 ? exportInk : '#526681'});
+      lines.push({text: part, size, weight, height: size + 7, color: weight === 600 ? exportInk : '#526681'});
     }
   }
   return {width, lines, height: lines.reduce((total, line) => total + line.height, 18)};
@@ -1285,9 +1328,7 @@ function paintCoverageReport(canvas, snapshot, page, height, pageNumber, pageCou
         exportRectangle(context, x, y, cell.width, item.height, fill, exportGrid);
         let textY = y + (item.height - cell.height) / 2 + 9;
         for (const line of cell.lines) {
-          context.fillStyle = line.color;
-          context.font = line.font;
-          context.fillText(line.text, x + 12, textY + line.height / 2, cell.width - 24);
+          exportLabel(context, line.text, x + 12, textY + line.height / 2, cell.width - 26, line.size, line.weight, line.color);
           textY += line.height;
         }
         x += cell.width;
@@ -1985,6 +2026,7 @@ let selectedRoom = roomNames(data)[0] ?? '';
 let scheduleView = schoolData ? 'teacher' : 'room';
 let scheduleGrade = 'all';
 let coverageGrade = 'all';
+const openCoverageGroups = new Set();
 let selectedTeacher = data.teachers[0]?.id ?? '';
 let statusFilter = 'all';
 let listDate = '';
@@ -2407,6 +2449,10 @@ function feedback(message, isError = false) {
 }
 
 function render() {
+  for (const group of root.querySelectorAll('details.coverage-group')) {
+    if (group.open) openCoverageGroups.add(group.dataset.group);
+    else openCoverageGroups.delete(group.dataset.group);
+  }
   const pending = data.requests.filter((request) => !request.coverId);
   const rooms = page === 'schedule' ? filteredRooms() : roomNames(data);
   if (!rooms.includes(selectedRoom)) selectedRoom = rooms[0] ?? '';
@@ -2993,9 +3039,54 @@ function exportCoverage(format) {
   return downloadExport(format, 'ตารางสอนแทน-' + (listDate || 'ทุกวันที่บันทึก'), () => makeCoverageFile(snapshot, format));
 }
 
+function coverageGroups(rows, absences) {
+  const groups = new Map();
+  for (const {teacherId, date} of absences) {
+    const key = `${date}/${teacherId}`;
+    groups.set(key, {key, date, teacherId, absent: true, rows: []});
+  }
+  for (const request of rows) {
+    const {teacherId, date} = request;
+    const key = `${date}/${teacherId}`;
+    if (!groups.has(key)) groups.set(key, {key, date, teacherId, absent: false, rows: []});
+    groups.get(key).rows.push(request);
+  }
+  return [...groups.values()].sort((first, second) => second.date.localeCompare(first.date)
+    || teacherLabel(data, first.teacherId).localeCompare(teacherLabel(data, second.teacherId), 'th'));
+}
+
+function coverageGroup({key, date, teacherId, absent, rows}) {
+  const name = esc(teacherLabel(data, teacherId));
+  const assigned = rows.filter((request) => request.coverId).length;
+  const pending = rows.length - assigned;
+  const attrs = `${idAttr(teacherId)} data-date="${date}"`;
+  return `<details class="coverage-group" data-group="${esc(key)}" ${openCoverageGroups.has(key) ? 'open' : ''}>
+    <summary class="coverage-group-summary">
+      <span class="coverage-group-icon">${icon(absent ? 'users' : 'swap', 19)}</span>
+      <span class="coverage-group-heading"><strong>${name}</strong><small><time datetime="${date}">${fullDate(date)}</time>${absent ? ' · ครูที่ไม่อยู่' : ''}</small></span>
+      <span class="coverage-group-counts">
+        <span class="coverage-count">${rows.length} คาบ</span>
+        ${assigned ? `<span class="status assigned">จัดแล้ว ${assigned}</span>` : ''}
+        ${pending ? `<span class="status pending">รอจัด ${pending}</span>` : ''}
+      </span><span class="coverage-group-chevron">${icon('down', 18)}</span>
+    </summary>
+    ${absent ? `<div class="coverage-group-tools row-actions">${btn('edit-absence', 'จัดคาบแทน', 'edit', 'outline', attrs)}
+      ${btn('delete-absence', 'ลบบันทึกครูไม่อยู่', 'trash', 'danger-outline', `${attrs} aria-label="ลบบันทึกครูที่ไม่อยู่ ${name}"`)}</div>` : ''}
+    ${rows.length ? `<div class="table-scroll"><table class="directory coverage-directory" aria-label="คาบสอนแทนของ ${name}">
+      <thead><tr><th scope="col">คาบ / เวลา</th><th scope="col">วิชา / ชั้นเรียน</th><th scope="col">ครูสอนแทน</th><th scope="col">สถานะ</th><th scope="col">จัดการ</th></tr></thead>
+      <tbody>${rows.map((request) => `<tr><td><strong>คาบ ${request.period}</strong><small>${displayPeriodTime(request.period)}</small></td>
+        <td><strong>${esc(request.subject)}</strong><small>${[lessonCourse(request, true).code, request.room, request.reason].filter(Boolean).map(esc).join(' · ')}</small></td>
+        <td data-label="ครูสอนแทน">${esc(teacherLabel(data, request.coverId))}</td><td>${badge(request)}</td>
+        <td><div class="row-actions">${btn('edit-request', request.coverId ? 'แก้ไข' : 'จัดครู', request.coverId ? 'edit' : '', 'outline', idAttr(request.id))}
+          ${btn('delete-request', 'ลบ', 'trash', 'danger-outline', `${idAttr(request.id)} aria-label="ลบรายการสอนแทน ${esc(request.subject)} คาบ ${request.period}"`)}</div></td></tr>`).join('')}</tbody>
+      </table></div>` : '<p class="coverage-group-empty">ไม่มีคาบสอนแทนตามตัวกรอง</p>'}
+  </details>`;
+}
+
 function coverage() {
   const {rows, absences} = coverageSelection();
-  const exportOptions = rows.length || absences.length ? (exportingSchedule ? 'disabled' : '') : 'disabled data-no-export-rows';
+  const groups = coverageGroups(rows, absences);
+  const exportOptions = groups.length ? (exportingSchedule ? 'disabled' : '') : 'disabled data-no-export-rows';
   const actions = `<div class="page-actions">${btn('new-request', 'สร้างรายคาบ', '', 'outline')}${btn('new-absence', 'บันทึกครูไม่อยู่', 'plus')}</div>`;
   return pageHeading('จัดการสอนแทน', 'เลือกวันที่และครูที่ไม่อยู่ แล้วจัดครูสอนแทนตามคาบ', actions) + `
     <section class="card collection coverage-collection">
@@ -3014,20 +3105,8 @@ function coverage() {
           ${btn('export-coverage-pdf', 'เอกสาร PDF', 'download', 'outline', exportOptions)}
         </div>
       </div>
-      ${absences.length ? `<section class="absence-list" aria-label="ครูที่ไม่อยู่">
-        <h2>ครูที่ไม่อยู่</h2>
-        ${absences.map(({teacherId, date}) => `<div class="absence-entry"><div>
-          <strong>${esc(teacherLabel(data, teacherId))}</strong><time datetime="${date}">${fullDate(date)}</time></div>
-          <div class="row-actions">${btn('edit-absence', 'จัดคาบแทน', 'edit', 'outline', `${idAttr(teacherId)} data-date="${date}"`)}
-            ${btn('delete-absence', 'ลบ', 'trash', 'danger-outline', `${idAttr(teacherId)} data-date="${date}" aria-label="ลบบันทึกครูที่ไม่อยู่ ${esc(teacherLabel(data, teacherId))}"`)}</div></div>`).join('')}
-      </section>` : ''}
-      ${rows.length ? `<div class="table-scroll"><table class="directory coverage-directory" aria-label="รายการสอนแทน"><thead><tr><th>วันที่ / เวลา</th><th>วิชา / ชั้นเรียน</th><th>ครูประจำคาบ</th><th>ครูสอนแทน</th><th>สถานะ</th><th>จัดการ</th></tr></thead>
-        <tbody>${rows.map((request) => `<tr><td><strong>${shortDate(request.date)}</strong><small>คาบ ${request.period} · ${displayPeriodTime(request.period)}</small></td>
-          <td><strong>${esc(request.subject)}</strong><small>${[lessonCourse(request, true).code, request.room, request.reason].filter(Boolean).map(esc).join(' · ')}</small></td>
-          <td data-label="ครูประจำคาบ">${esc(teacherLabel(data, request.teacherId))}</td><td data-label="ครูสอนแทน">${esc(teacherLabel(data, request.coverId))}</td><td>${badge(request)}</td>
-          <td><div class="row-actions">${btn('edit-request', request.coverId ? 'แก้ไข' : 'จัดครู', request.coverId ? 'edit' : '', 'outline', idAttr(request.id))}
-            ${btn('delete-request', 'ลบ', 'trash', 'danger-outline', `${idAttr(request.id)} aria-label="ลบรายการสอนแทน ${esc(request.subject)} คาบ ${request.period}"`)}</div></td></tr>`).join('')}</tbody></table></div>` :
-          empty('inbox', 'ไม่พบรายการสอนแทน', 'เลือกตัวกรองอื่น หรือสร้างรายการสอนแทนใหม่')}
+      ${groups.length ? `<div class="coverage-groups">${groups.map(coverageGroup).join('')}</div>`
+        : empty('inbox', 'ไม่พบรายการสอนแทน', 'เลือกตัวกรองอื่น หรือสร้างรายการสอนแทนใหม่')}
     </section>`;
 }
 
