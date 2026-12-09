@@ -1306,7 +1306,7 @@ async function makeScheduleFile(snapshot, format) {
   return format === 'pdf' ? schedulePdf([await schedulePageImage(canvas)]) : encodeScheduleCanvas(canvas, 'image/png');
 }
 
-const coverReportWidths = [228, 399, 303, 164];
+const coverReportWidths = [202, 300, 214, 214, 164];
 const coverReportWidth = coverReportWidths.reduce((total, width) => total + width, 0) + exportMargin * 2;
 const coverReportHeader = 128;
 const coverReportFooter = 34;
@@ -1327,44 +1327,39 @@ function coverReportCell(context, width, primary, secondary) {
   return {width, lines, height: lines.reduce((total, line) => total + line.height, 18)};
 }
 
-function coverageReportGroups(context, snapshot) {
+function coverageReportItems(context, snapshot) {
   const width = coverReportWidth - exportMargin * 2;
-  return snapshot.groups.map(({name, rows}) => {
-    const teacher = coverReportCell(context, width, 'ครูเจ้าของวิชา · ' + name);
-    return {
-      heading: {height: teacher.height, cells: [teacher], fill: '#eaf3fc'},
-      rows: rows.map((row) => {
-        const values = [[row.date, row.period], [row.subject, row.course], [row.cover], [row.status]];
-        const cells = values.map(([primary, secondary], index) => coverReportCell(context, coverReportWidths[index], primary, secondary));
-        return {
-          height: Math.max(56, ...cells.map((cell) => cell.height)),
-          cells,
-          statusFill: row.status ? (row.pending ? '#fff4df' : '#e0f5e9') : '',
-        };
-      }),
-    };
+  const rows = snapshot.rows.map((row) => {
+    const values = [[row.date, row.period], [row.subject, row.course], [row.teacher], [row.cover], [row.status]];
+    const cells = values.map(([primary, secondary], index) => coverReportCell(context, coverReportWidths[index], primary, secondary));
+    return {section: 'schedule', height: Math.max(56, ...cells.map((cell) => cell.height)), cells, pending: row.pending};
   });
+  const absences = snapshot.absences.map(({name, date}) => {
+    const cell = coverReportCell(context, width, name + ' · ' + date);
+    return {section: 'absence', height: Math.max(40, cell.height), cells: [cell]};
+  });
+  if (!rows.length) {
+    rows.push({section: 'schedule', height: 56, cells: [coverReportCell(context, width, 'ไม่มีคาบสอนแทนตามตัวกรอง')]});
+  }
+  return [...absences, ...rows];
 }
 
-function paginateCoverageReport(groups, maximumHeight) {
+function paginateCoverageReport(items, maximumHeight) {
   const pages = [];
-  let page = {items: [], height: coverSectionHeader};
-  for (const {heading, rows} of groups) {
-    let addHeading = true;
-    for (const row of rows) {
-      if (page.items.length && page.height + row.height + (addHeading ? heading.height : 0) > maximumHeight) {
-        pages.push(page);
-        page = {items: [], height: coverSectionHeader};
-        addHeading = true;
-      }
-      if (addHeading) {
-        page.items.push(heading);
-        page.height += heading.height;
-        addHeading = false;
-      }
-      page.items.push(row);
-      page.height += row.height;
+  let page = {items: [], height: 0};
+  for (const item of items) {
+    let addHeading = page.items.at(-1)?.section !== item.section;
+    if (page.items.length && page.height + item.height + (addHeading ? coverSectionHeader : 0) > maximumHeight) {
+      pages.push(page);
+      page = {items: [], height: 0};
+      addHeading = true;
     }
+    if (addHeading) {
+      page.items.push({section: item.section, heading: true, height: coverSectionHeader});
+      page.height += coverSectionHeader;
+    }
+    page.items.push(item);
+    page.height += item.height;
   }
   pages.push(page);
   return pages;
@@ -1385,25 +1380,30 @@ function paintCoverageReport(canvas, snapshot, page, height, pageNumber, pageCou
   exportLabel(context, 'ตารางสอนแทน', start, 47, width - start - 38, 31, 700, '#ffffff');
   exportLabel(context, snapshot.school, start, 78, width - start - 38, 19, 600, '#f1f6fc');
   exportLabel(context, snapshot.scope, start, 101, width - start - 38, 16, 400, '#f1f6fc');
-  const headings = ['วันที่ / เวลา', 'วิชา / ชั้นเรียน', 'ครูสอนแทน', 'สถานะ'];
-  let headerX = exportMargin;
-  for (const [index, columnWidth] of coverReportWidths.entries()) {
-    exportRectangle(context, headerX, coverReportHeader, columnWidth, coverSectionHeader, '#dceaf8', exportGrid);
-    exportLabel(context, headings[index], headerX + 12, coverReportHeader + coverSectionHeader / 2, columnWidth - 24, 18, 700);
-    headerX += columnWidth;
-  }
-  let y = coverReportHeader + coverSectionHeader;
+  let y = coverReportHeader;
+  const headings = ['วันที่ / เวลา', 'วิชา / ชั้นเรียน', 'ครูเจ้าของวิชา', 'ครูสอนแทน', 'สถานะ'];
   for (const item of page.items) {
     let x = exportMargin;
-    for (const [index, cell] of item.cells.entries()) {
-      const fill = item.fill || (index === coverReportWidths.length - 1 && item.statusFill) || '#ffffff';
-      exportRectangle(context, x, y, cell.width, item.height, fill, exportGrid);
-      let textY = y + (item.height - cell.height) / 2 + 9;
-      for (const line of cell.lines) {
-        exportLabel(context, line.text, x + 12, textY + line.height / 2, cell.width - 26, line.size, line.weight, line.color);
-        textY += line.height;
+    if (item.heading) {
+      const labels = item.section === 'absence' ? ['ครูที่ไม่อยู่'] : headings;
+      const widths = item.section === 'absence' ? [width - exportMargin * 2] : coverReportWidths;
+      for (const [index, columnWidth] of widths.entries()) {
+        exportRectangle(context, x, y, columnWidth, item.height, '#dceaf8', exportGrid);
+        exportLabel(context, labels[index], x + 12, y + item.height / 2, columnWidth - 24, 18, 700);
+        x += columnWidth;
       }
-      x += cell.width;
+    } else {
+      for (const [index, cell] of item.cells.entries()) {
+        const status = index === 4;
+        const fill = status ? item.pending ? '#fff4df' : '#e0f5e9' : item.section === 'absence' ? '#f5f9ff' : '#ffffff';
+        exportRectangle(context, x, y, cell.width, item.height, fill, exportGrid);
+        let textY = y + (item.height - cell.height) / 2 + 9;
+        for (const line of cell.lines) {
+          exportLabel(context, line.text, x + 12, textY + line.height / 2, cell.width - 26, line.size, line.weight, line.color);
+          textY += line.height;
+        }
+        x += cell.width;
+      }
     }
     y += item.height;
   }
@@ -1415,9 +1415,9 @@ async function makeCoverageFile(snapshot, format) {
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('2d');
   if (!context) throw new Error('Canvas unavailable');
-  const groups = coverageReportGroups(context, snapshot);
+  const items = coverageReportItems(context, snapshot);
   if (format === 'png') {
-    const [page] = paginateCoverageReport(groups, Infinity);
+    const [page] = paginateCoverageReport(items, Infinity);
     const height = coverReportHeader + page.height + exportMargin;
     if (height > 4096) {
       const error = new Error('The report is too long for a readable image');
@@ -1427,7 +1427,7 @@ async function makeCoverageFile(snapshot, format) {
     paintCoverageReport(canvas, snapshot, page, height, 1, 1);
     return encodeScheduleCanvas(canvas, 'image/png');
   }
-  const pages = paginateCoverageReport(groups, coverReportBody);
+  const pages = paginateCoverageReport(items, coverReportBody);
   const images = [];
   for (const [index, page] of pages.entries()) {
     paintCoverageReport(canvas, snapshot, page, coverReportPageHeight, index + 1, pages.length);
@@ -3111,29 +3111,9 @@ function coverageSelection() {
 function exportCoverage(format) {
   const {rows, absences} = coverageSelection();
   if (!rows.length && !absences.length) return;
-  const teacherGroups = new Map();
-  const dailyGroups = coverageGroups(rows, absences).sort((first, second) => first.date.localeCompare(second.date));
-  for (const group of dailyGroups) {
-    if (!teacherGroups.has(group.teacherId)) {
-      teacherGroups.set(group.teacherId, {name: teacherLabel(data, group.teacherId), rows: []});
-    }
-    const target = teacherGroups.get(group.teacherId).rows;
-    const date = listDate ? shortDate(group.date) : fullDate(group.date);
-    const absenceLabel = group.absent ? ' · ครูไม่อยู่' : '';
-    if (!group.rows.length) {
-      target.push({date: date + absenceLabel, subject: 'ไม่มีคาบสอนแทนตามตัวกรอง'});
-      continue;
-    }
-    target.push(...group.rows.map((request, index) => ({
-      date: date + (index === 0 ? absenceLabel : ''),
-      period: `คาบ ${request.period} · ${displayPeriodTime(request.period)}`,
-      subject: request.subject,
-      course: [lessonCourse(request, true).code, request.room].filter(Boolean).join(' · '),
-      cover: request.coverId ? teacherLabel(data, request.coverId) : '—',
-      status: requestStatus(request),
-      pending: !request.coverId,
-    })));
-  }
+  const compareOwner = (first, second) => teacherLabel(data, first.teacherId).localeCompare(teacherLabel(data, second.teacherId), 'th')
+    || first.teacherId.localeCompare(second.teacherId);
+  const sortByOwner = (first, second) => compareOwner(first, second) || first.date.localeCompare(second.date);
   const snapshot = {
     school: schoolData ? [schoolData.schoolName, currentTerm()].join(' · ') : 'ฝ่ายวิชาการ',
     scope: [
@@ -3142,7 +3122,17 @@ function exportCoverage(format) {
       coverageGrade !== 'all' && gradeGroups[coverageGrade],
       rows.length + ' คาบ',
     ].filter(Boolean).join(' · '),
-    groups: [...teacherGroups.values()].sort((first, second) => first.name.localeCompare(second.name, 'th')),
+    rows: rows.sort((first, second) => sortByOwner(first, second) || first.period - second.period).map((request) => ({
+      date: listDate ? shortDate(request.date) : fullDate(request.date),
+      period: `คาบ ${request.period} · ${displayPeriodTime(request.period)}`,
+      subject: request.subject,
+      course: [lessonCourse(request, true).code, request.room].filter(Boolean).join(' · '),
+      teacher: teacherLabel(data, request.teacherId),
+      cover: request.coverId ? teacherLabel(data, request.coverId) : '—',
+      status: requestStatus(request),
+      pending: !request.coverId,
+    })),
+    absences: absences.sort(sortByOwner).map(({teacherId, date}) => ({name: teacherLabel(data, teacherId), date: fullDate(date)})),
   };
   return downloadExport(format, 'ตารางสอนแทน-' + (listDate || 'ทุกวันที่บันทึก'), () => makeCoverageFile(snapshot, format));
 }
