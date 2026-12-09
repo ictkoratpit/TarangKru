@@ -295,7 +295,14 @@ dialog::backdrop { background: #142e268c; }
 .absence-period-meta strong { overflow-wrap: anywhere; }
 .absence-periods { display: grid; gap: 8px; }
 .absence-period { padding: 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--inset); }
-.absence-period .field { flex: 0 1 47%; }
+.absence-cover-choice { display: grid; gap: 5px; flex: 0 1 47%; min-width: 0; }
+.cover-load-notice { display: flex; align-items: flex-start; gap: 6px; padding: 6px 8px; border-radius: 7px; background: #fff4df; color: #724b18; font-size: .875rem; }
+.cover-load-notice svg { flex: none; margin-top: 2px; }
+.coverage-directory .cover-load-notice { width: fit-content; margin-top: 5px; }
+#cover-load-warning:empty { display: none; }
+.schedule-load-warnings { padding: 9px 16px; border-block: 1px solid #ead7b8; background: #fff4df; color: #724b18; font-size: .875rem; }
+.schedule-load-warnings summary { cursor: pointer; font-weight: 700; }
+.schedule-load-warnings ul { margin: 5px 0 0; padding-inline-start: 20px; }
 .absence-fields .btn { justify-self: start; }
 .absence-warning { display: flex; align-items: flex-start; gap: 6px; padding: 9px; border-radius: 8px; background: #fff4df; color: #724b18; font-size: .875rem; }
 .absence-warning svg { flex: none; }
@@ -835,17 +842,77 @@ function teacherLoadOnDate(data, teacherId, date, excludedRequestId) {
     + data.requests.filter((request) => request.id !== excludedRequestId && request.coverId === teacherId && request.date === date).length;
 }
 
+function coverContext(data, date, excluded) {
+  const day = dayIndex(date);
+  const lessons = data.lessons.filter((lesson) => lesson.day === day);
+  const requests = requestsForDate(data, date).filter((item) => item !== excluded && (excluded?.id === undefined || item.id !== excluded.id));
+  const covered = new Set(requests.filter((item) => item.coverId && item.coverId !== item.teacherId).map((item) => item.lessonId));
+  return {lessons, requests, covered};
+}
+
+function coverSlotIsFree(data, request, teacherId, {lessons, requests}) {
+  return teacherId !== request.teacherId && !teacherIsAbsent(data, teacherId, request.date)
+    && !lessons.some((lesson) => lesson.teacherId === teacherId && lesson.period === request.period)
+    && !requests.some((item) => item.period === request.period && (item.coverId === teacherId || item.teacherId === teacherId));
+}
+
+function teachingPeriods({lessons, requests, covered}, teacherId) {
+  const occupied = new Set(lessons.filter((lesson) => lesson.teacherId === teacherId && !lesson.duty && !covered.has(lesson.id))
+    .map(({period}) => period));
+  for (const item of requests) {
+    if (item.coverId === teacherId) occupied.add(item.period);
+  }
+  return occupied;
+}
+
+function consecutiveTeachingWarning(occupied, period) {
+  // Lunch at Korat separates periods 4 and 5, even if both slots are occupied.
+  const first = period <= 4 ? 1 : 5;
+  const last = period <= 4 ? 4 : PERIODS.length;
+  let start = period;
+  let end = period;
+  while (start > first && occupied.has(start - 1)) start--;
+  while (end < last && occupied.has(end + 1)) end++;
+  const count = end - start + 1;
+  return count > 2 ? `สอนติดกัน ${count} คาบ (คาบ ${start}–${end})` : '';
+}
+
+function coverAssignmentIssue(data, request) {
+  const {coverId, date} = request;
+  if (!coverId) return '';
+  const context = coverContext(data, date, request);
+  if (!teacherById(data, coverId) || !coverSlotIsFree(data, request, coverId, context)) return 'ครูสอนแทนที่เลือกไม่ว่างในคาบนี้';
+  return '';
+}
+
+function coverStreakWarning(data, request, teacherId = request.coverId) {
+  if (!teacherId) return '';
+  const periods = teachingPeriods(coverContext(data, request.date, request), teacherId);
+  return consecutiveTeachingWarning(periods, request.period);
+}
+
+function teacherScheduleWarnings(data, teacherId, date) {
+  if (teacherIsAbsent(data, teacherId, date)) return [];
+  const periods = teachingPeriods(coverContext(data, date), teacherId);
+  return [...new Set([...periods].sort((first, second) => first - second)
+    .map((period) => consecutiveTeachingWarning(periods, period)).filter(Boolean))];
+}
+
+function coverAvailability(data, request) {
+  const context = coverContext(data, request.date, request);
+  return data.teachers.filter((teacher) => coverSlotIsFree(data, request, teacher.id, context))
+    .map((teacher) => ({
+      teacher,
+      warning: consecutiveTeachingWarning(teachingPeriods(context, teacher.id), request.period),
+      matches: teacherMatches(teacher, request),
+      load: teacherLoadOnDate(data, teacher.id, request.date, request.id),
+    }))
+    .sort((a, b) => Number(Boolean(a.warning)) - Number(Boolean(b.warning))
+      || Number(b.matches) - Number(a.matches) || a.load - b.load || a.teacher.name.localeCompare(b.teacher.name, 'th'));
+}
+
 function availableTeachers(data, request) {
-  const day = dayIndex(request.date);
-  const regular = data.lessons.filter((lesson) => lesson.day === day && lesson.period === request.period);
-  const samePeriod = requestsForDate(data, request.date).filter((item) => item.id !== request.id && item.period === request.period);
-  return data.teachers.filter((teacher) => teacher.id !== request.teacherId
-    && !teacherIsAbsent(data, teacher.id, request.date)
-    && !regular.some((lesson) => lesson.teacherId === teacher.id)
-    && !samePeriod.some((item) => item.coverId === teacher.id || item.teacherId === teacher.id))
-    .map((teacher) => ({teacher, matches: teacherMatches(teacher, request), load: teacherLoadOnDate(data, teacher.id, request.date, request.id)}))
-    .sort((a, b) => Number(b.matches) - Number(a.matches) || a.load - b.load || a.teacher.name.localeCompare(b.teacher.name, 'th'))
-    .map(({teacher}) => teacher);
+  return coverAvailability(data, request).map(({teacher}) => teacher);
 }
 
 function teacherMatches(teacher, request) {
@@ -1452,9 +1519,8 @@ function validateLiveChanges(previous, next, today) {
     if (!original && request.date >= today && !currentLessons.has(request.lessonId)) return 'คาบสอนนี้ถูกนำออกจากตารางล่าสุดแล้ว';
     const isAbsent = teacherIsAbsent(next, request.coverId, request.date);
     if (sameLiveRecord(original, request) && !isAbsent) continue;
-    if (request.coverId && !availableTeachers(next, request).some((teacher) => teacher.id === request.coverId)) {
-      return 'ครูสอนแทนที่เลือกไม่ว่างในคาบนี้';
-    }
+    const issue = coverAssignmentIssue(next, request);
+    if (issue) return issue;
   }
   const existingTeachers = new Set(next.teachers.map((teacher) => teacher.id));
   if (next.lessons.some((item) => !existingTeachers.has(item.teacherId))
@@ -2623,12 +2689,25 @@ function schedule() {
           ${btn('export-pdf', 'PDF', 'download', 'outline', `aria-label="ดาวน์โหลดเอกสาร PDF ทั้งสัปดาห์" ${exportingSchedule ? 'disabled' : ''}`)}
         </div>
       </div>
+      ${scheduleView === 'teacher' && selectedTeacher ? scheduleLoadWarnings(range) : ''}
       ${data.teachers.length && !scheduleOnly() ? schedulePalette() : ''}
       <div id="placement-notice" aria-live="polite">${placementNotice()}</div>
       ${!data.lessons.length && !scheduleOnly() ? '<p class="schedule-note">ตารางยังว่าง กดเพิ่มคาบสอนเพื่อเริ่มจัดตาราง</p>' : ''}
       ${range === 'day' ? dailyAgenda(week) : timetable(week, false)}
       ${publicViewer() ? '' : `<div class="schedule-note">${icon('info', 16)} ${range === 'day' ? 'แตะคาบเพื่อเลือกวันและเวลาใหม่' : 'แตะคาบหรือลากไปช่องว่าง'} การย้ายมีผลกับตารางทุกสัปดาห์</div>`}
     </section>`;
+}
+
+function scheduleLoadWarnings(range) {
+  const days = range === 'day' ? [selectedDay] : DAYS.keys();
+  const items = [...days].flatMap((day) => {
+    const date = shiftDate(week, day);
+    return teacherScheduleWarnings(data, selectedTeacher, date).map((warning) =>
+      `<li>วัน${DAYS[day]} ${shortDate(date)} · ${esc(warning)}</li>`);
+  });
+  return items.length ? `<details class="schedule-load-warnings" ${range === 'day' ? 'open' : ''}>
+    <summary>คาบสอนติดกันเกิน 2 คาบ ${range === 'week' ? `(${items.length} ช่วง)` : ''}</summary>
+    <ul>${items.join('')}</ul></details>` : '';
 }
 
 function setPaletteTeacher(id) {
@@ -3092,7 +3171,8 @@ function coverageGroup({key, date, teacherId, absent, rows}) {
       <thead><tr><th scope="col">คาบ / เวลา</th><th scope="col">วิชา / ชั้นเรียน</th><th scope="col">ครูสอนแทน</th><th scope="col">สถานะ</th><th scope="col">จัดการ</th></tr></thead>
       <tbody>${rows.map((request) => `<tr><td><strong>คาบ ${request.period}</strong><small>${displayPeriodTime(request.period)}</small></td>
         <td><strong>${esc(request.subject)}</strong><small>${[lessonCourse(request, true).code, request.room, request.reason].filter(Boolean).map(esc).join(' · ')}</small></td>
-        <td data-label="ครูสอนแทน">${esc(teacherLabel(data, request.coverId))}</td><td>${badge(request)}</td>
+        <td data-label="ครูสอนแทน">${esc(teacherLabel(data, request.coverId))}
+          ${request.coverId ? coverLoadNotice(coverStreakWarning(data, request)) : ''}</td><td>${badge(request)}</td>
         <td><div class="row-actions">${btn('edit-request', request.coverId ? 'แก้ไข' : 'จัดครู', request.coverId ? 'edit' : '', 'outline', idAttr(request.id))}
           ${btn('delete-request', 'ลบ', 'trash', 'danger-outline', `${idAttr(request.id)} aria-label="ลบรายการสอนแทน ${esc(request.subject)} คาบ ${request.period}"`)}</div></td></tr>`).join('')}</tbody>
       </table></div>` : '<p class="coverage-group-empty">ไม่มีคาบสอนแทนตามตัวกรอง</p>'}
@@ -3591,21 +3671,27 @@ function refreshAbsenceOptions(keepSelections = false) {
   const upcoming = withTeacherAbsence(data, teacherId.value, date.value);
   const reassigned = data.requests.filter((request) => request.date === date.value && request.coverId === teacherId.value);
   const lessons = lessonsForAbsence(data, teacherId.value, date.value, grade.value);
+  const drafts = lessons.map((lesson) => {
+    const request = linkedRequest(upcoming, lesson.id, date.value) ?? lessonAsRequest(lesson, date.value);
+    const savedCover = request.coverId || '';
+    editorState.originalCovers.set(lesson.id, savedCover);
+    return {...request, coverId: editorState.draftCovers.get('cover-' + lesson.id) ?? savedCover};
+  });
+  const lessonIds = new Set(lessons.map(({id}) => id));
+  const planned = {...upcoming, requests: [...upcoming.requests.filter((request) =>
+    request.date !== date.value || !lessonIds.has(request.lessonId)), ...drafts]};
   output.innerHTML = `
     ${reassigned.length ? `<p class="absence-warning">${icon('info', 18)} เมื่อบันทึก ครูคนนี้จะถูกถอนจากงานสอนแทน ${reassigned.length} คาบ และคาบเหล่านั้นจะกลับไปรอจัดครู</p>` : ''}
     ${lessons.length ? `<h3>คาบสอนวันที่ ${esc(shortDate(date.value))}</h3>` : '<p class="form-hint">วันนี้ไม่มีคาบให้จัดแทนในระดับที่เลือก สามารถบันทึกว่าครูไม่อยู่ได้</p>'}
-    ${lessons.map((lesson) => {
-      const request = linkedRequest(upcoming, lesson.id, date.value) ?? lessonAsRequest(lesson, date.value);
-      const available = availableTeachers(upcoming, request);
-      const coverId = request.coverId || '';
-      editorState.originalCovers.set(lesson.id, coverId);
-      const choice = editorState.draftCovers.get('cover-' + lesson.id) ?? coverId;
-      const choices = option('', available.length ? 'รอจัดครู' : 'ไม่มีครูว่างในคาบนี้', choice)
-        + available.map((teacher) => option(teacher.id, teacher.name, choice)).join('');
+    ${lessons.length ? `<p class="form-hint">${coverLimitNotice}</p>` : ''}
+    ${lessons.map((lesson, index) => {
+      const request = drafts[index];
+      const choices = coverOptions(coverAvailability(planned, request), request.coverId, editorState.originalCovers.get(lesson.id), 'รอจัดครู');
       return `<div class="absence-period"><div class="absence-period-meta">
         <strong>คาบ ${lesson.period} · ${esc(lesson.subject)}</strong>
         <small>${[displayPeriodTime(lesson.period), lesson.room, lesson.code].filter(Boolean).map(esc).join(' · ')}</small></div>
-        ${field('ครูสอนแทนคาบ ' + lesson.period, `<select name="cover-${esc(lesson.id)}">${choices}</select>`)}</div>`;
+        <div class="absence-cover-choice">${field('ครูสอนแทนคาบ ' + lesson.period, `<select name="cover-${esc(lesson.id)}">${choices}</select>`)}
+        ${coverLoadNotice(coverStreakWarning(planned, request))}</div></div>`;
     }).join('')}`;
 }
 
@@ -3624,12 +3710,10 @@ function submitAbsence(values) {
     return {...(existing ?? {...lessonAsRequest(lesson, date), id: uid(), reason: '', createdForAbsence: true}), coverId};
   });
   const changedIds = new Set(changes.map((request) => request.id));
-  next.requests = next.requests.filter((request) => !changedIds.has(request.id));
+  next.requests = [...next.requests.filter((request) => !changedIds.has(request.id)), ...changes];
   for (const request of changes) {
-    if (request.coverId && !availableTeachers(next, request).some((teacher) => teacher.id === request.coverId)) {
-      return editorError('ครูที่เลือกสำหรับคาบ ' + request.period + ' ไม่ว่าง กรุณาเลือกคนอื่นหรือปล่อยให้รอจัดครู');
-    }
-    next.requests.push(request);
+    const issue = coverAssignmentIssue(next, request);
+    if (issue) return editorError(issue);
   }
   save(next, 'บันทึกครูที่ไม่อยู่และรายการสอนแทนแล้ว', () => changeCoverageFilter('all', date, grade));
 }
@@ -3670,6 +3754,7 @@ function editRequest(id, fromLesson, onDate) {
     <div id="request-choice"></div>
     ${openFirebaseMode ? '' : field('เหตุผล (ถ้ามี)', `<input name="reason" value="${esc(request?.reason)}" placeholder="เช่น ลาป่วย ติดประชุม หรือไปราชการ" maxlength="120">`)}
     ${field('ครูสอนแทน', '<select name="coverId"></select>')}
+    <div id="cover-load-warning" aria-live="polite"></div>
     <p class="form-hint" id="availability-hint"></p><div id="suggested-cover"></div>`, 'บันทึกรายการ',
     request ? btn('delete-request', 'ลบรายการ', 'trash', 'danger-text', idAttr(request.id)) : '');
   refreshRequestOptions({lessonId: request?.lessonId ?? fromLesson, coverId: request?.coverId});
@@ -3677,6 +3762,25 @@ function editRequest(id, fromLesson, onDate) {
 
 function lessonAsRequest(lesson, date) {
   return {lessonId: lesson.id, date, period: lesson.period, subject: lesson.subject, room: lesson.room, teacherId: lesson.teacherId, code: lesson.code, location: lesson.location};
+}
+
+const coverLimitNotice = 'แจ้งเตือนเมื่อคาบประจำและคาบสอนแทนรวมกันเกิน 2 คาบติดกัน โดยเริ่มนับใหม่หลังพักกลางวัน';
+
+function coverLoadNotice(warning) {
+  return warning ? `<span class="cover-load-notice">${icon('info', 16)} ${esc(warning)}</span>` : '';
+}
+
+function coverOptions(availability, current, savedId, placeholder, label = (teacher) => teacher.name) {
+  const retained = savedId && !availability.some(({teacher}) => teacher.id === savedId);
+  return option('', placeholder, current)
+    + availability.map(({teacher, warning}) => option(teacher.id, warning ? teacher.name + ' · ' + warning : label(teacher), current)).join('')
+    + (retained ? option(savedId, teacherLabel(data, savedId) + ' · ครูที่มอบหมายไว้', current) : '');
+}
+
+function updateRequestCoverWarning() {
+  const request = editorState.coverRequest;
+  const selectedCover = dialog.querySelector('[name="coverId"]').value;
+  dialog.querySelector('#cover-load-warning').innerHTML = request ? coverLoadNotice(coverStreakWarning(data, request, selectedCover)) : '';
 }
 
 function refreshRequestOptions({lessonId, coverId} = {}) {
@@ -3695,20 +3799,19 @@ function refreshRequestOptions({lessonId, coverId} = {}) {
   }
   const lesson = lessonById(data, fields.lessonId.value);
   const request = existing ?? (lesson && date ? lessonAsRequest(lesson, date) : null);
-  const available = request ? availableTeachers(data, request) : [];
+  editorState.coverRequest = request;
+  const availability = request ? coverAvailability(data, request) : [];
   if (!existing) {
     document.querySelector('#request-choice').innerHTML = request
       ? `<p class="form-hint">${icon('clock', 17)} ${displayPeriodTime(request.period)} · ครูประจำคาบ ${esc(teacherLabel(data, request.teacherId))}</p>`
       : '';
   }
   const currentCover = coverId ?? fields.coverId.value;
-  fields.coverId.innerHTML = option('', 'บันทึกไว้เพื่อจัดครูภายหลัง', currentCover) + available.map((teacher) =>
-    option(teacher.id, teacher.name + (teacherMatches(teacher, request) ? ' · กลุ่มสาระตรงกัน' : ' · ' + teacher.department), currentCover)).join('');
-  if (existing?.coverId && existing.coverId === currentCover && !available.some((teacher) => teacher.id === currentCover)) {
-    fields.coverId.insertAdjacentHTML('beforeend', option(currentCover, teacherLabel(data, currentCover) + ' · ครูที่เคยมอบหมาย', currentCover));
-  }
-  fields.coverId.disabled = !request || (!available.length && !existing?.coverId);
-  const suggested = available[0];
+  fields.coverId.innerHTML = coverOptions(availability, currentCover, existing?.coverId, 'บันทึกไว้เพื่อจัดครูภายหลัง',
+    (teacher) => teacher.name + (teacherMatches(teacher, request) ? ' · กลุ่มสาระตรงกัน' : ' · ' + teacher.department));
+  fields.coverId.disabled = !request || (!availability.length && !existing?.coverId);
+  updateRequestCoverWarning();
+  const suggested = availability.find(({warning}) => !warning)?.teacher;
   const recommendation = document.querySelector('#suggested-cover');
   recommendation.innerHTML = '';
   if (suggested) {
@@ -3719,7 +3822,8 @@ function refreshRequestOptions({lessonId, coverId} = {}) {
       ${btn('pick-cover', 'เลือก', '', 'outline', idAttr(suggested.id))}</div>`;
   }
   document.querySelector('#availability-hint').innerHTML = !request ? '' : icon('info', 17)
-    + (available.length ? ` พบครูว่าง ${available.length} คนในคาบนี้` : ' ไม่มีครูว่างในคาบนี้');
+    + (availability.length ? ` เลือกครูได้ ${availability.length} คนในคาบนี้` : ' ไม่มีครูที่เลือกได้ในคาบนี้')
+    + `<span>${coverLimitNotice}</span>`;
 }
 
 function putItem(items, item) {
@@ -3765,9 +3869,8 @@ function submitRequest(values, id) {
   if (!existing && (!lesson || lesson.duty || !values.date || dayIndex(values.date) !== lesson.day)) return editorError('กรุณาเลือกวันที่และคาบสอน');
   if (!existing && linkedRequest(data, lesson.id, values.date)) return editorError('คาบนี้มีรายการสอนแทนแล้ว');
   const request = {...(existing ?? lessonAsRequest(lesson, values.date)), id: id || uid(), reason: values.reason?.trim() ?? '', coverId: values.coverId || ''};
-  if (request.coverId && request.coverId !== existing?.coverId && !availableTeachers(data, request).some((teacher) => teacher.id === request.coverId)) {
-    return editorError('ครูที่เลือกไม่ว่างในคาบนี้ กรุณาเลือกครูคนอื่น');
-  }
+  const issue = request.coverId !== existing?.coverId && coverAssignmentIssue(data, request);
+  if (issue) return editorError(issue);
   save({...data, requests: putItem(data.requests, request)}, request.coverId ? 'บันทึกการมอบหมายครูสอนแทนแล้ว' : 'บันทึกรายการรอจัดครูแล้ว');
 }
 
@@ -3963,6 +4066,7 @@ const actions = {
   'pick-cover': (target) => {
     const select = dialog.querySelector('[name="coverId"]');
     select.value = target.dataset.id;
+    updateRequestCoverWarning();
     select.focus();
   },
   'edit-lesson': (target) => editLesson(target, target.dataset.id),
@@ -4011,13 +4115,21 @@ document.addEventListener('change', (event) => {
     editorError('');
     return;
   }
-  if (target.closest('#editor-form') && editorState?.type === 'absence' && ['date', 'teacherId', 'grade'].includes(target.name)) {
-    refreshAbsenceOptions(target.name === 'grade');
+  if (target.form?.id === 'editor-form' && editorState?.type === 'absence') {
+    const {form, name} = target;
+    const choosingCover = name.startsWith('cover-');
+    refreshAbsenceOptions(choosingCover || name === 'grade');
+    if (choosingCover) form.elements.namedItem(name)?.focus({preventScroll: true});
     editorError('');
     return;
   }
   if (target.closest('#editor-form') && editorState?.type === 'request' && ['date', 'lessonId', 'grade'].includes(target.name)) {
     refreshRequestOptions({coverId: ''});
+    editorError('');
+    return;
+  }
+  if (target.form?.id === 'editor-form' && editorState?.type === 'request' && target.name === 'coverId') {
+    updateRequestCoverWarning();
     editorError('');
     return;
   }
